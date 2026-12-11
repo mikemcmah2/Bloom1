@@ -31,6 +31,7 @@ h1,h2,h3,.display { font-family:'Baloo 2',system-ui,sans-serif; }
 .justify-end { justify-content: flex-end; }
 .inline-block { display: inline-block; }
 .w-full { width: 100%; }
+.flex-1 { flex: 1 1 0%; min-width: 0; }
 .h-full { height: 100%; }
 .w-2\.5 { width: 0.625rem; }
 .h-2\.5 { height: 0.625rem; }
@@ -17439,7 +17440,7 @@ function computeModel(cycles, moodDays) {
         var next = sorted[i + 1];
         var nextStart = next ? next.bleedingStart : addDays(c.bleedingStart, cycleLength);
         var ovulationEstimate = c.ovulationActual || addDays(nextStart, -luteal);
-        return __assign(__assign({}, c), { ovulationEstimate: ovulationEstimate, cycleEnd: nextStart, moodDaysInPhase: moodOnsetByCycle[c.id] || [] });
+        return __assign(__assign({}, c), { ovulationEstimate: ovulationEstimate, cycleEnd: nextStart, isCurrent: !next, lengthDays: next ? diffDays(c.bleedingStart, next.bleedingStart) : diffDays(c.bleedingStart, todayISO()) + 1, moodDaysInPhase: moodOnsetByCycle[c.id] || [] });
     });
     var last = sorted[sorted.length - 1];
     var predictedBleeding = last ? addDays(last.bleedingStart, cycleLength) : null;
@@ -17453,6 +17454,7 @@ var COLORS = {
     bg: "#FFF7EF", card: "#FFFFFF", ink: "#3E2B2F", inkSoft: "#8A6E72",
     coral: "#E8677D", coralSoft: "#FBD9DF", peach: "#F6A65C", peachSoft: "#FDE6CC",
     plum: "#8C6BAE", plumSoft: "#E6DBF3", gold: "#E3B23C", goldSoft: "#F8E9C4",
+    teal: "#3E9C9A", tealSoft: "#D3ECEB",
 };
 function daysUntilLabel(dateStr) {
     var n = diffDays(todayISO(), dateStr);
@@ -17493,7 +17495,7 @@ function CycleWheel(_a) {
         { from: 1, to: 6, color: COLORS.coral, label: "Period" },
         { from: 6, to: Math.max(6, ovDay - 3), color: COLORS.peach, label: "Follicular" },
         { from: Math.max(6, ovDay - 3), to: ovDay + 2, color: COLORS.plum, label: "Fertile window" },
-        { from: ovDay + 2, to: cycleLength + 1, color: COLORS.gold, label: "Luteal" },
+        { from: ovDay + 2, to: cycleLength + 1, color: COLORS.teal, label: "Luteal" },
     ];
     var marker = polar(cx, cy, r, dToDeg(dayNum));
     return (React.createElement("div", { className: "flex flex-col items-center" },
@@ -17717,9 +17719,11 @@ function HistoryTab(_a) {
         var inThisCycle = intimacy.filter(function (d) { return d >= c.bleedingStart && d < c.cycleEnd; });
         return (React.createElement("div", { key: c.id, className: "rounded-2xl p-4", style: { background: COLORS.card } },
             React.createElement("div", { className: "flex items-center justify-between mb-2" },
-                React.createElement("div", { className: "font-extrabold", style: { color: COLORS.ink } },
-                    fmt(c.bleedingStart),
-                    " cycle"),
+                React.createElement("div", null,
+                    React.createElement("div", { className: "font-extrabold", style: { color: COLORS.ink } },
+                        fmt(c.bleedingStart),
+                        " cycle"),
+                    React.createElement("div", { className: "text-xs font-bold", style: { color: COLORS.inkSoft } }, c.isCurrent ? "Day ".concat(c.lengthDays, " \u00B7 in progress") : "".concat(c.lengthDays, " days total"))),
                 React.createElement("div", { className: "text-xs font-bold px-2 py-0.5 rounded-full", style: { background: COLORS.goldSoft, color: COLORS.gold } },
                     inThisCycle.length,
                     " together")),
@@ -17780,7 +17784,7 @@ function StatsTab(_a) {
     var maxMonth = Math.max.apply(Math, __spreadArray([1], __read(monthKeys.map(function (k) { return byMonth[k]; })), false));
     var offsets = [];
     intimacy.forEach(function (d) {
-        var cyc = model.cyclesWithEstimates.find(function (c) { return d >= c.bleedingStart && d < c.cycleEnd; });
+        var cyc = model.cyclesWithEstimates.find(function (c) { return d >= c.bleedingStart && (c.isCurrent || d < c.cycleEnd); });
         if (cyc)
             offsets.push(diffDays(cyc.ovulationEstimate, d));
     });
@@ -17789,6 +17793,7 @@ function StatsTab(_a) {
     var maxOffset = Math.max.apply(Math, __spreadArray([1], __read(Object.values(bucket)), false));
     var fertileCount = offsets.filter(function (o) { return o >= -3 && o <= 1; }).length;
     var pct = intimacy.length ? Math.round((fertileCount / intimacy.length) * 100) : 0;
+    var outOfRange = offsets.filter(function (o) { return o < -10 || o > 10; }).length;
     return (React.createElement("div", { className: "px-5 space-y-4" },
         React.createElement("div", { className: "grid grid-cols-2 gap-2.5" },
             React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
@@ -17807,8 +17812,11 @@ function StatsTab(_a) {
         React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
             React.createElement("div", { className: "text-xs font-bold uppercase tracking-wide mb-1", style: { color: COLORS.inkSoft } }, "Timing vs. ovulation"),
             React.createElement("div", { className: "mb-2", style: { color: COLORS.inkSoft, fontSize: 11 } }, "Days before (\u2013) or after (+) estimated ovulation"),
-            React.createElement("div", { className: "flex items-end gap-0.5", style: { height: 120 } }, Array.from({ length: 21 }, function (_, idx) { return idx - 10; }).map(function (day) { return (React.createElement("div", { key: day, className: "flex flex-col items-center justify-end h-full flex-1" },
-                React.createElement("div", { className: "w-full rounded-t-md", style: { height: "".concat(((bucket[day] || 0) / maxOffset) * 85, "%"), background: day === 0 ? COLORS.plum : COLORS.plumSoft, minHeight: (bucket[day] || 0) > 0 ? 4 : 2 } }))); })))));
+            React.createElement("div", { className: "flex items-end gap-0.5", style: { height: 120 } }, Array.from({ length: 21 }, function (_, idx) { return idx - 10; }).map(function (day) { var n = bucket[day] || 0; var fertile = day >= -3 && day <= 1; return (React.createElement("div", { key: day, className: "flex flex-col items-center justify-end h-full flex-1" },
+                n > 0 && React.createElement("div", { style: { fontSize: 9, fontWeight: 800, color: COLORS.inkSoft, marginBottom: 2 } }, n),
+                React.createElement("div", { className: "w-full rounded-t-md", style: { height: "".concat((n / maxOffset) * 75, "%"), background: n === 0 ? "#EFE7E8" : day === 0 ? COLORS.plum : fertile ? "#B79BD3" : COLORS.plumSoft, minHeight: n > 0 ? 4 : 2 } }))); })),
+            React.createElement("div", { className: "flex gap-0.5 mt-1" }, Array.from({ length: 21 }, function (_, idx) { return idx - 10; }).map(function (day) { return React.createElement("div", { key: day, className: "flex-1", style: { textAlign: "center", fontSize: 9, fontWeight: 700, color: day === 0 ? COLORS.plum : COLORS.inkSoft } }, day === 0 ? "O" : day % 5 === 0 ? (day > 0 ? "+" + day : String(day)) : ""); })),
+            React.createElement("div", { className: "mt-2", style: { color: COLORS.inkSoft, fontSize: 11 } }, "O = ovulation day. Darker bars = fertile window (3 days before to 1 day after).", outOfRange > 0 ? " ".concat(outOfRange, " more ").concat(outOfRange === 1 ? "entry falls" : "entries fall", " outside this \u00B110-day range.") : ""))));
 }
 ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(CycleTrackerApp));
 
