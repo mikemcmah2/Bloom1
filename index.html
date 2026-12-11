@@ -17361,464 +17361,805 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     }
     return to.concat(ar || Array.prototype.slice.call(from));
 };
+// ================= Two of Us — app code (v7) =================
+var h = React.createElement;
+var useState = React.useState, useEffect = React.useEffect, useMemo = React.useMemo, useCallback = React.useCallback, useRef = React.useRef;
+var APP_VERSION = "7.0";
+
 function makeIcon(emoji) {
     return function (props) {
         var size = (props && props.size) || 16;
         var style = Object.assign({ fontSize: size + "px", lineHeight: 1, display: "inline-block" }, (props && props.style) || {});
-        return React.createElement("span", { style: style, className: (props && props.className) || undefined }, emoji);
+        return h("span", { style: style, className: (props && props.className) || undefined }, emoji);
     };
 }
-var Heart = makeIcon("\u2764\uFE0F");
-var Droplet = makeIcon("\uD83D\uDCA7");
-var Moon = makeIcon("\uD83C\uDF19");
-var Calendar = makeIcon("\uD83D\uDCC5");
-var TrendingUp = makeIcon("\uD83D\uDCC8");
-var Plus = makeIcon("\u2795");
-var Check = makeIcon("\u2705");
-var X = makeIcon("\u2716\uFE0F");
-var ScrollText = makeIcon("\uD83D\uDCDC");
-var Pencil = makeIcon("\u270F\uFE0F");
-var useState = React.useState, useEffect = React.useEffect, useMemo = React.useMemo, useCallback = React.useCallback;
-// ---------- date helpers ----------
-var toDate = function (s) { var _a = __read(s.split("-").map(Number), 3), y = _a[0], m = _a[1], d = _a[2]; return new Date(y, m - 1, d); };
-var toISO = function (d) { return "".concat(d.getFullYear(), "-").concat(String(d.getMonth() + 1).padStart(2, "0"), "-").concat(String(d.getDate()).padStart(2, "0")); };
-var addDays = function (s, n) { var d = toDate(s); d.setDate(d.getDate() + n); return toISO(d); };
+var Heart = makeIcon("❤️");
+var Droplet = makeIcon("💧");
+var Moon = makeIcon("🌙");
+var Calendar = makeIcon("📅");
+var TrendingUp = makeIcon("📈");
+var Plus = makeIcon("➕");
+var Check = makeIcon("✅");
+var X = makeIcon("✖️");
+var ScrollText = makeIcon("📜");
+var Pencil = makeIcon("✏️");
+var Gear = makeIcon("⚙️");
+var Sparkle = makeIcon("🌸");
+var Thermo = makeIcon("🩺");
+
+// ---------- date helpers (null-safe) ----------
+var toDate = function (s) { var p = s.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+var toISO = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+var addDays = function (s, n) { if (!s) return null; var d = toDate(s); d.setDate(d.getDate() + n); return toISO(d); };
 var diffDays = function (a, b) { return Math.round((toDate(b) - toDate(a)) / 86400000); };
 var todayISO = function () { return toISO(new Date()); };
-var fmt = function (s) { return toDate(s).toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
-var fmtFull = function (s) { return toDate(s).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }); };
-var DEFAULT_CYCLE_LENGTH = 28, DEFAULT_MOOD_OFFSET = 2, DEFAULT_LUTEAL = 14;
-var SEED_CYCLES = [
-    { id: "c1", bleedingStart: "2026-04-05", ovulationActual: null },
-    { id: "c2", bleedingStart: "2026-05-03", ovulationActual: null },
-    { id: "c3", bleedingStart: "2026-05-29", ovulationActual: null },
-    { id: "c4", bleedingStart: "2026-06-23", ovulationActual: null },
+var fmt = function (s) { return s ? toDate(s).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"; };
+var fmtFull = function (s) { return s ? toDate(s).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : "—"; };
+var isISODate = function (s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s); };
+var avg = function (a) { return a.reduce(function (x, y) { return x + y; }, 0) / a.length; };
+var median = function (a) { var s = a.slice().sort(function (x, y) { return x - y; }); var m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+var plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
+
+// ---------- storage ----------
+var KEYS = { cycles: "totu_cycles", mood: "totu_moodDays", intimacy: "totu_intimacy", symptoms: "totu_symptoms", settings: "totu_settings" };
+function load(key, fallback) { try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; } }
+function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ } }
+var DEFAULT_SETTINGS = { cycleLength: null, luteal: null, periodLength: 5, typicalCycle: 28, partner: true, lockHash: null };
+var DEFAULT_LUTEAL = 14, DEFAULT_MOOD_OFFSET = 2;
+
+var FLOWS = [
+    { id: "spotting", label: "Spotting" }, { id: "light", label: "Light" },
+    { id: "medium", label: "Medium" }, { id: "heavy", label: "Heavy" },
 ];
-var SEED_MOOD_DAYS = ["2026-04-03", "2026-05-02", "2026-05-28", "2026-06-20"];
-var SEED_INTIMACY = ["2026-04-14", "2026-05-10", "2026-05-12", "2026-05-23", "2026-06-06", "2026-06-09", "2026-06-27", "2026-07-04"];
-// ---------- prediction engine ----------
-// Mood is now a flat list of dates (a "phase" can span several days). Each cycle's
-// mood-phase onset is the earliest logged mood date that falls after the previous
-// cycle's bleeding start and before this cycle's bleeding start. Using the earliest
-// day (not the latest, and not an average of individually-logged days) means logging
-// three days of a bad mood never overwrites or skews anything.
-function computeModel(cycles, moodDays) {
-    var sorted = __spreadArray([], __read(cycles), false).sort(function (a, b) { return (a.bleedingStart < b.bleedingStart ? -1 : 1); });
-    var lengths = [];
-    for (var i = 1; i < sorted.length; i++)
-        lengths.push(diffDays(sorted[i - 1].bleedingStart, sorted[i].bleedingStart));
-    var cycleLength = lengths.length ? Math.round(lengths.reduce(function (a, b) { return a + b; }, 0) / lengths.length) : DEFAULT_CYCLE_LENGTH;
-    var moodOffsets = [];
-    var moodOnsetByCycle = {};
-    var _loop_1 = function (i) {
-        var upper = sorted[i].bleedingStart;
-        var lower = i > 0 ? sorted[i - 1].bleedingStart : null;
-        var candidates = moodDays.filter(function (d) { return d < upper && (lower === null || d >= lower); }).sort();
-        if (candidates.length) {
-            moodOnsetByCycle[sorted[i].id] = candidates;
-            moodOffsets.push(diffDays(candidates[0], upper));
-        }
-    };
-    for (var i = 0; i < sorted.length; i++) {
-        _loop_1(i);
-    }
-    var moodOffset = moodOffsets.length ? Math.round(moodOffsets.reduce(function (a, b) { return a + b; }, 0) / moodOffsets.length) : DEFAULT_MOOD_OFFSET;
-    var avgPhaseLen = moodOffsets.length
-        ? Math.round(Object.values(moodOnsetByCycle).reduce(function (a, c) { return a + c.length; }, 0) / Object.values(moodOnsetByCycle).length)
-        : 1;
-    var lutealLens = [];
-    for (var i = 0; i < sorted.length; i++) {
-        var c = sorted[i];
-        if (!c.ovulationActual)
-            continue;
-        var next = sorted[i + 1];
-        if (next)
-            lutealLens.push(diffDays(c.ovulationActual, next.bleedingStart));
-    }
-    var luteal = lutealLens.length ? Math.round(lutealLens.reduce(function (a, b) { return a + b; }, 0) / lutealLens.length) : DEFAULT_LUTEAL;
-    var cyclesWithEstimates = sorted.map(function (c, i) {
-        var next = sorted[i + 1];
-        var nextStart = next ? next.bleedingStart : addDays(c.bleedingStart, cycleLength);
-        var ovulationEstimate = c.ovulationActual || addDays(nextStart, -luteal);
-        return __assign(__assign({}, c), { ovulationEstimate: ovulationEstimate, cycleEnd: nextStart, isCurrent: !next, lengthDays: next ? diffDays(c.bleedingStart, next.bleedingStart) : diffDays(c.bleedingStart, todayISO()) + 1, moodDaysInPhase: moodOnsetByCycle[c.id] || [] });
+var SYMPTOMS = ["Cramps", "Headache", "Bloating", "Tender breasts", "Acne", "Fatigue", "Cravings", "Back pain", "Nausea", "Trouble sleeping"];
+var flowLabel = function (id) { var f = FLOWS.find(function (x) { return x.id === id; }); return f ? f.label : null; };
+function symptomSummary(entry) {
+    if (!entry) return "";
+    var parts = [];
+    if (entry.flow) parts.push(flowLabel(entry.flow) + " flow");
+    if (entry.list && entry.list.length) parts.push(entry.list.join(", ").toLowerCase());
+    return parts.join(" · ");
+}
+
+function sha256(text) {
+    if (!(window.crypto && crypto.subtle)) return Promise.resolve("plain:" + text);
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode("totu-lock:" + text)).then(function (buf) {
+        return Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
     });
-    var last = sorted[sorted.length - 1];
+}
+
+// ---------- prediction engine ----------
+// Cycle length uses the median of the last 6 plausible cycles (15–90 days), so one
+// missed log or one odd month doesn't drag every prediction off. Settings overrides win.
+function computeModel(cycles, moodDays, settings) {
+    var sorted = cycles.slice().sort(function (a, b) { return a.bleedingStart < b.bleedingStart ? -1 : 1; });
+    var lengths = [];
+    for (var i = 1; i < sorted.length; i++) {
+        var L = diffDays(sorted[i - 1].bleedingStart, sorted[i].bleedingStart);
+        if (L >= 15 && L <= 90) lengths.push(L);
+    }
+    var recent = lengths.slice(-6);
+    var autoCycle = recent.length ? Math.round(median(recent)) : (settings.typicalCycle || 28);
+    var cycleLength = settings.cycleLength || autoCycle;
+    var range = recent.length ? { min: Math.min.apply(Math, recent), max: Math.max.apply(Math, recent) } : null;
+    var irregular = recent.length >= 3 && range.max - range.min > 7;
+
+    // mood phase: earliest logged mood day between previous and this bleeding start
+    var moodOffsets = [], moodByCycle = {};
+    sorted.forEach(function (c, idx) {
+        var upper = c.bleedingStart, lower = idx > 0 ? sorted[idx - 1].bleedingStart : null;
+        var cand = moodDays.filter(function (d) { return d < upper && (lower === null || d >= lower); }).sort();
+        if (cand.length) { moodByCycle[c.id] = cand; moodOffsets.push(diffDays(cand[0], upper)); }
+    });
+    var moodOffset = moodOffsets.length ? Math.round(avg(moodOffsets)) : DEFAULT_MOOD_OFFSET;
+    var groups = Object.keys(moodByCycle).map(function (k) { return moodByCycle[k].length; });
+    var avgPhaseLen = groups.length ? Math.round(avg(groups)) : 1;
+
+    // luteal phase from logged ovulation → next bleeding
+    var lutealLens = [];
+    sorted.forEach(function (c, idx) {
+        var next = sorted[idx + 1];
+        if (c.ovulationActual && next) {
+            var l = diffDays(c.ovulationActual, next.bleedingStart);
+            if (l >= 7 && l <= 20) lutealLens.push(l);
+        }
+    });
+    var autoLuteal = lutealLens.length ? Math.round(avg(lutealLens)) : DEFAULT_LUTEAL;
+    var luteal = settings.luteal || autoLuteal;
+
+    // period length from logged bleeding-end dates
+    var periodLens = sorted.filter(function (c) { return c.bleedingEnd; }).map(function (c) { return diffDays(c.bleedingStart, c.bleedingEnd) + 1; }).filter(function (n) { return n >= 1 && n <= 14; });
+    var periodLength = periodLens.length ? Math.round(avg(periodLens)) : (settings.periodLength || 5);
+
+    var cyclesWithEstimates = sorted.map(function (c, idx) {
+        var next = sorted[idx + 1];
+        var nextStart = next ? next.bleedingStart : addDays(c.bleedingStart, cycleLength);
+        return Object.assign({}, c, {
+            ovulationEstimate: c.ovulationActual || addDays(nextStart, -luteal),
+            cycleEnd: nextStart,
+            isCurrent: !next,
+            lengthDays: next ? diffDays(c.bleedingStart, next.bleedingStart) : diffDays(c.bleedingStart, todayISO()) + 1,
+            periodDays: c.bleedingEnd ? diffDays(c.bleedingStart, c.bleedingEnd) + 1 : null,
+            moodDaysInPhase: moodByCycle[c.id] || [],
+        });
+    });
+    var last = sorted[sorted.length - 1] || null;
     var predictedBleeding = last ? addDays(last.bleedingStart, cycleLength) : null;
     var predictedMoodStart = predictedBleeding ? addDays(predictedBleeding, -moodOffset) : null;
     var predictedOvulation = predictedBleeding ? addDays(predictedBleeding, -luteal) : null;
-    // mood days already logged for the *upcoming* (not-yet-started) cycle
+    var daysLate = predictedBleeding ? diffDays(predictedBleeding, todayISO()) : 0;
     var currentPhaseDays = last ? moodDays.filter(function (d) { return d >= last.bleedingStart; }).sort() : [];
-    return { cycleLength: cycleLength, moodOffset: moodOffset, avgPhaseLen: avgPhaseLen, luteal: luteal, cyclesWithEstimates: cyclesWithEstimates, predictedBleeding: predictedBleeding, predictedMoodStart: predictedMoodStart, predictedOvulation: predictedOvulation, last: last, currentPhaseDays: currentPhaseDays };
+    return {
+        cycleLength: cycleLength, autoCycle: autoCycle, range: range, irregular: irregular, cycleCount: recent.length,
+        moodOffset: moodOffset, avgPhaseLen: avgPhaseLen, luteal: luteal, autoLuteal: autoLuteal, lutealFromLogs: lutealLens.length > 0,
+        periodLength: periodLength, periodFromLogs: periodLens.length > 0,
+        cyclesWithEstimates: cyclesWithEstimates, last: last,
+        predictedBleeding: predictedBleeding, predictedMoodStart: predictedMoodStart, predictedOvulation: predictedOvulation,
+        daysLate: daysLate, currentPhaseDays: currentPhaseDays,
+    };
 }
+
 var COLORS = {
-    bg: "#FFF7EF", card: "#FFFFFF", ink: "#3E2B2F", inkSoft: "#8A6E72",
+    bg: "#FFF7EF", card: "#FFFFFF", ink: "#3E2B2F", inkSoft: "#8A6E72", line: "#F1E4DA",
     coral: "#E8677D", coralSoft: "#FBD9DF", peach: "#F6A65C", peachSoft: "#FDE6CC",
     plum: "#8C6BAE", plumSoft: "#E6DBF3", gold: "#E3B23C", goldSoft: "#F8E9C4",
     teal: "#3E9C9A", tealSoft: "#D3ECEB",
 };
+var DISCLAIMER = "Two of Us estimates dates from what you log. It is not medical advice and must not be used as birth control or to plan or prevent pregnancy. Talk to a doctor about anything health-related.";
+
+// ---------- shared UI bits ----------
+function Card(props) { return h("div", { className: "rounded-2xl p-4", style: Object.assign({ background: COLORS.card }, props.style || {}) }, props.children); }
+function SectionTitle(props) { return h("div", { className: "text-xs font-bold uppercase tracking-wide mb-2", style: { color: COLORS.inkSoft } }, props.children); }
+function Small(props) { return h("div", { style: Object.assign({ color: COLORS.inkSoft, fontSize: 11, lineHeight: 1.4 }, props.style || {}) }, props.children); }
+function Btn(props) {
+    var kind = props.kind || "primary";
+    var style = kind === "primary" ? { background: props.color || COLORS.coral, color: "#fff" }
+        : kind === "danger" ? { background: "#C9433C", color: "#fff" }
+        : { background: COLORS.bg, color: COLORS.ink, border: "2px solid " + COLORS.line };
+    return h("button", { onClick: props.onClick, disabled: props.disabled, className: "rounded-xl px-4 py-2 font-bold text-sm", style: Object.assign(style, { whiteSpace: "nowrap", opacity: props.disabled ? 0.45 : 1, cursor: props.disabled ? "default" : "pointer" }, props.style || {}) }, props.children);
+}
+function Chip(props) {
+    var on = props.on, color = props.color || COLORS.coral;
+    return h("button", { onClick: props.onClick, className: "rounded-full px-3 py-1 text-xs font-bold", style: { background: on ? color : COLORS.bg, color: on ? "#fff" : COLORS.inkSoft, border: "2px solid " + (on ? color : COLORS.line) } }, props.children);
+}
+function DateInput(props) {
+    return h("input", { type: "date", value: props.value, max: props.max, onChange: function (e) { props.onChange(e.target.value); }, className: "rounded-xl px-3 py-2 border-2 font-semibold", style: { borderColor: COLORS.peachSoft, color: COLORS.ink, background: "#fff" } });
+}
+function Toggle(props) {
+    return h("button", { onClick: function () { props.onChange(!props.value); }, "aria-pressed": props.value, style: { width: 46, height: 26, borderRadius: 13, background: props.value ? COLORS.teal : "#D9CCCF", position: "relative", border: "none", flexShrink: 0 } },
+        h("span", { style: { position: "absolute", top: 3, left: props.value ? 23 : 3, width: 20, height: 20, borderRadius: 10, background: "#fff", transition: "left .15s" } }));
+}
 function daysUntilLabel(dateStr) {
+    if (!dateStr) return "—";
     var n = diffDays(todayISO(), dateStr);
-    if (n === 0)
-        return "Today";
-    if (n === 1)
-        return "Tomorrow";
-    if (n > 1)
-        return "In ".concat(n, " days");
-    if (n === -1)
-        return "Yesterday";
-    return "".concat(Math.abs(n), " days ago");
+    if (n === 0) return "Today";
+    if (n === 1) return "Tomorrow";
+    if (n > 1) return "In " + n + " days";
+    if (n === -1) return "Yesterday";
+    return Math.abs(n) + " days ago";
 }
-function Pill(_a) {
-    var color = _a.color, bg = _a.bg, Icon = _a.icon, label = _a.label, sub = _a.sub;
-    return (React.createElement("div", { className: "rounded-2xl p-3 flex flex-col gap-1", style: { background: bg } },
-        React.createElement("div", { className: "flex items-center gap-1.5", style: { color: color } },
-            React.createElement(Icon, { size: 15, strokeWidth: 2.5 }),
-            React.createElement("span", { className: "text-xs font-bold uppercase tracking-wide" }, label)),
-        React.createElement("div", { className: "text-lg font-extrabold", style: { color: COLORS.ink } }, sub)));
+function Pill(props) {
+    var Icon = props.icon;
+    return h("div", { className: "rounded-2xl p-3 flex flex-col gap-1", style: { background: props.bg } },
+        h("div", { className: "flex items-center gap-1.5", style: { color: props.color } },
+            h(Icon, { size: 15 }),
+            h("span", { className: "text-xs font-bold uppercase tracking-wide" }, props.label)),
+        h("div", { className: "text-lg font-extrabold", style: { color: COLORS.ink } }, props.sub));
 }
+
+// ---------- backup ----------
+function buildBackup(state) {
+    var settings = Object.assign({}, state.settings); delete settings.lockHash;
+    return { app: "two-of-us", backupVersion: 1, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), cycles: state.cycles, moodDays: state.moodDays, intimacy: state.intimacy, symptoms: state.symptoms, settings: settings };
+}
+function parseBackup(text) {
+    var d = JSON.parse(text);
+    if (!d || d.app !== "two-of-us" || !Array.isArray(d.cycles)) throw new Error("This doesn't look like a Two of Us backup file.");
+    var cycles = d.cycles.filter(function (c) { return c && isISODate(c.bleedingStart); }).map(function (c, i) {
+        return { id: String(c.id || "c" + Date.now() + i), bleedingStart: c.bleedingStart, bleedingEnd: isISODate(c.bleedingEnd) ? c.bleedingEnd : null, ovulationActual: isISODate(c.ovulationActual) ? c.ovulationActual : null };
+    });
+    var dates = function (a) { return Array.isArray(a) ? Array.from(new Set(a.filter(isISODate))).sort() : []; };
+    var symptoms = {};
+    if (d.symptoms && typeof d.symptoms === "object") Object.keys(d.symptoms).forEach(function (k) {
+        var e = d.symptoms[k]; if (!isISODate(k) || !e) return;
+        symptoms[k] = { flow: FLOWS.some(function (f) { return f.id === e.flow; }) ? e.flow : null, list: Array.isArray(e.list) ? e.list.filter(function (s) { return SYMPTOMS.indexOf(s) >= 0; }) : [] };
+    });
+    var s = d.settings || {};
+    var settings = {
+        cycleLength: Number(s.cycleLength) || null, luteal: Number(s.luteal) || null, periodLength: Number(s.periodLength) || 5,
+        typicalCycle: Number(s.typicalCycle) || 28, partner: s.partner !== false,
+    };
+    return { cycles: cycles, moodDays: dates(d.moodDays), intimacy: dates(d.intimacy), symptoms: symptoms, settings: settings, exportedAt: d.exportedAt };
+}
+function downloadBackup(state, flash) {
+    var json = JSON.stringify(buildBackup(state), null, 2);
+    var name = "two-of-us-backup-" + todayISO() + ".json";
+    var blob = new Blob([json], { type: "application/json" });
+    try {
+        var file = new File([blob], name, { type: "application/json" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            navigator.share({ files: [file], title: "Two of Us backup" }).catch(function () { });
+            return;
+        }
+    } catch (e) { /* fall through to download */ }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    flash("Backup saved");
+}
+function FilePicker(props) {
+    var ref = useRef(null);
+    return h("span", null,
+        h("input", { ref: ref, type: "file", accept: "application/json,.json", style: { display: "none" }, onChange: function (e) {
+            var f = e.target.files && e.target.files[0]; if (!f) return;
+            var r = new FileReader(); r.onload = function () { props.onText(String(r.result)); }; r.readAsText(f); e.target.value = "";
+        } }),
+        h(Btn, { kind: props.kind || "secondary", onClick: function () { ref.current && ref.current.click(); } }, props.children));
+}
+
+// ---------- cycle wheel ----------
 function polar(cx, cy, r, angleDeg) { var a = ((angleDeg - 90) * Math.PI) / 180; return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }; }
 function arcPath(cx, cy, r, startDeg, endDeg) {
     var s = polar(cx, cy, r, endDeg), e = polar(cx, cy, r, startDeg);
     var largeArc = endDeg - startDeg <= 180 ? 0 : 1;
-    return "M ".concat(s.x, " ").concat(s.y, " A ").concat(r, " ").concat(r, " 0 ").concat(largeArc, " 0 ").concat(e.x, " ").concat(e.y);
+    return "M " + s.x + " " + s.y + " A " + r + " " + r + " 0 " + largeArc + " 0 " + e.x + " " + e.y;
 }
-function CycleWheel(_a) {
-    var model = _a.model;
-    var cycleLength = model.cycleLength, luteal = model.luteal, last = model.last;
-    if (!last)
-        return null;
-    var dayNum = Math.max(1, Math.min(cycleLength, diffDays(last.bleedingStart, todayISO()) + 1));
+function CycleWheel(props) {
+    var model = props.model, cycleLength = model.cycleLength, last = model.last;
+    if (!last) return null;
+    var rawDay = diffDays(last.bleedingStart, todayISO()) + 1;
+    var dayNum = Math.max(1, Math.min(cycleLength, rawDay));
     var cx = 110, cy = 110, r = 82, stroke = 20;
     var dToDeg = function (day) { return ((day - 1) / cycleLength) * 360; };
-    var ovDay = cycleLength - luteal + 1;
+    var ovDay = Math.max(2, cycleLength - model.luteal + 1);
+    var periodEnd = Math.min(model.periodLength + 1, cycleLength);
+    var fertileFrom = Math.max(periodEnd, ovDay - 3), fertileTo = Math.min(cycleLength + 1, Math.max(fertileFrom, ovDay + 2));
     var segments = [
-        { from: 1, to: 6, color: COLORS.coral, label: "Period" },
-        { from: 6, to: Math.max(6, ovDay - 3), color: COLORS.peach, label: "Follicular" },
-        { from: Math.max(6, ovDay - 3), to: ovDay + 2, color: COLORS.plum, label: "Fertile window" },
-        { from: ovDay + 2, to: cycleLength + 1, color: COLORS.teal, label: "Luteal" },
-    ];
+        { from: 1, to: periodEnd, color: COLORS.coral, label: "Period" },
+        { from: periodEnd, to: fertileFrom, color: COLORS.peach, label: "Follicular" },
+        { from: fertileFrom, to: fertileTo, color: COLORS.plum, label: "Fertile window" },
+        { from: fertileTo, to: cycleLength + 1, color: COLORS.teal, label: "Luteal" },
+    ].filter(function (s) { return s.to > s.from; });
     var marker = polar(cx, cy, r, dToDeg(dayNum));
-    return (React.createElement("div", { className: "flex flex-col items-center" },
-        React.createElement("svg", { width: "220", height: "220", viewBox: "0 0 220 220" },
-            segments.map(function (seg, i) { return React.createElement("path", { key: i, d: arcPath(cx, cy, r, dToDeg(seg.from), dToDeg(seg.to)), stroke: seg.color, strokeWidth: stroke, fill: "none", strokeLinecap: "round", opacity: 0.9 }); }),
-            React.createElement("circle", { cx: marker.x, cy: marker.y, r: 9, fill: COLORS.ink, stroke: "#fff", strokeWidth: 3 }),
-            React.createElement("text", { x: cx, y: cy - 6, textAnchor: "middle", fontSize: "26", fontWeight: "800", fill: COLORS.ink }, "Day ".concat(dayNum)),
-            React.createElement("text", { x: cx, y: cy + 16, textAnchor: "middle", fontSize: "12", fontWeight: "600", fill: COLORS.inkSoft }, "of ~".concat(cycleLength, " days"))),
-        React.createElement("div", { className: "flex gap-3 flex-wrap justify-center mt-1" }, segments.map(function (s, i) { return React.createElement("div", { key: i, className: "flex items-center gap-1 text-xs font-semibold", style: { color: COLORS.inkSoft } },
-            React.createElement("span", { className: "inline-block w-2.5 h-2.5 rounded-full", style: { background: s.color } }),
-            s.label); }))));
+    return h("div", { className: "flex flex-col items-center" },
+        h("svg", { width: "220", height: "220", viewBox: "0 0 220 220" },
+            segments.map(function (seg, i) { return h("path", { key: i, d: arcPath(cx, cy, r, dToDeg(seg.from), dToDeg(seg.to)), stroke: seg.color, strokeWidth: stroke, fill: "none", strokeLinecap: "round", opacity: 0.9 }); }),
+            h("circle", { cx: marker.x, cy: marker.y, r: 9, fill: COLORS.ink, stroke: "#fff", strokeWidth: 3 }),
+            h("text", { x: cx, y: cy - 6, textAnchor: "middle", fontSize: "26", fontWeight: "800", fill: COLORS.ink }, "Day " + rawDay),
+            h("text", { x: cx, y: cy + 16, textAnchor: "middle", fontSize: "12", fontWeight: "600", fill: COLORS.inkSoft }, "of ~" + cycleLength + " days")),
+        h("div", { className: "flex gap-3 flex-wrap justify-center mt-1" }, segments.map(function (s, i) {
+            return h("div", { key: i, className: "flex items-center gap-1 text-xs font-semibold", style: { color: COLORS.inkSoft } },
+                h("span", { className: "inline-block w-2.5 h-2.5 rounded-full", style: { background: s.color } }), s.label);
+        })));
 }
+
+// ---------- welcome / onboarding ----------
+function WelcomeScreen(props) {
+    var _a = useState(""), start = _a[0], setStart = _a[1];
+    var _b = useState(28), typical = _b[0], setTypical = _b[1];
+    var _c = useState(true), partner = _c[0], setPartner = _c[1];
+    var _d = useState(""), err = _d[0], setErr = _d[1];
+    var valid = isISODate(start) && start <= todayISO();
+    return h("div", { className: "px-5 space-y-4", style: { paddingTop: 8 } },
+        h("div", { className: "text-center", style: { paddingTop: 12 } },
+            h(Sparkle, { size: 48 }),
+            h("h2", { className: "text-2xl font-extrabold", style: { color: COLORS.ink, margin: "8px 0 4px" } }, "Welcome"),
+            h("p", { className: "text-sm font-semibold", style: { color: COLORS.inkSoft, margin: 0 } }, "A private cycle tracker. Everything stays on this device.")),
+        h(Card, null,
+            h("div", { className: "font-extrabold mb-2", style: { color: COLORS.ink } }, "When did your last period start?"),
+            h(DateInput, { value: start, max: todayISO(), onChange: setStart }),
+            h("div", { className: "font-extrabold mt-3 mb-1", style: { color: COLORS.ink } }, "How long is a typical cycle?"),
+            h("div", { className: "flex items-center gap-2" },
+                h("input", { type: "number", min: 15, max: 60, value: typical, onChange: function (e) { setTypical(e.target.value); }, className: "rounded-xl px-3 py-2 border-2 font-semibold", style: { borderColor: COLORS.peachSoft, color: COLORS.ink, width: 80 } }),
+                h("span", { className: "text-sm font-semibold", style: { color: COLORS.inkSoft } }, "days (28 if you're not sure)")),
+            h("div", { className: "flex items-center justify-between mt-3", style: { gap: 12 } },
+                h("div", null,
+                    h("div", { className: "font-extrabold text-sm", style: { color: COLORS.ink } }, "Tracking with a partner?"),
+                    h(Small, null, "Adds intimacy logging and timing stats. You can change this later.")),
+                h(Toggle, { value: partner, onChange: setPartner })),
+            h("div", { className: "mt-3" },
+                h(Btn, { disabled: !valid, style: { width: "100%" }, onClick: function () {
+                    var t = Math.round(Number(typical));
+                    props.onStart(start, t >= 15 && t <= 60 ? t : 28, partner);
+                } }, "Get started"))),
+        h(Card, null,
+            h("div", { className: "font-extrabold text-sm mb-1", style: { color: COLORS.ink } }, "Moving from another phone?"),
+            h(Small, { style: { marginBottom: 8 } }, "Restore a backup file you saved from Settings."),
+            h(FilePicker, { onText: function (t) { try { props.onRestore(parseBackup(t)); } catch (e) { setErr(e.message || "Couldn't read that file."); } } }, "Restore from backup"),
+            err && h(Small, { style: { color: "#C9433C", marginTop: 6 } }, err)),
+        h(Small, { style: { textAlign: "center", padding: "0 8px" } }, DISCLAIMER));
+}
+
+// ---------- lock screen ----------
+function LockScreen(props) {
+    var _a = useState(""), pin = _a[0], setPin = _a[1];
+    var _b = useState(""), msg = _b[0], setMsg = _b[1];
+    var _c = useState(false), resetting = _c[0], setResetting = _c[1];
+    function tryUnlock() {
+        sha256(pin).then(function (hsh) { if (hsh === props.lockHash) props.onUnlock(); else { setMsg("Wrong passcode"); setPin(""); } });
+    }
+    return h("div", { style: { background: COLORS.bg, minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24 } },
+        h(Sparkle, { size: 44 }),
+        h("h2", { className: "text-xl font-extrabold", style: { color: COLORS.ink, margin: "10px 0 16px" } }, "Two of Us is locked"),
+        h("input", { type: "password", inputMode: "numeric", autoFocus: true, value: pin, placeholder: "Passcode", onChange: function (e) { setPin(e.target.value.replace(/\D/g, "").slice(0, 8)); setMsg(""); }, onKeyDown: function (e) { if (e.key === "Enter") tryUnlock(); }, className: "rounded-xl px-4 py-2 border-2 font-bold text-center", style: { borderColor: COLORS.peachSoft, color: COLORS.ink, fontSize: 22, letterSpacing: 6, width: 200 } }),
+        h("div", { style: { height: 20, marginTop: 6 } }, msg && h(Small, { style: { color: "#C9433C", fontWeight: 700 } }, msg)),
+        h(Btn, { onClick: tryUnlock, disabled: pin.length < 4, style: { width: 200 } }, "Unlock"),
+        h("div", { style: { marginTop: 40, textAlign: "center", maxWidth: 280 } },
+            !resetting ? h("button", { onClick: function () { setResetting(true); }, style: { color: COLORS.inkSoft, fontSize: 12, fontWeight: 700, background: "none", border: "none", textDecoration: "underline" } }, "Forgot passcode?")
+                : h("div", null,
+                    h(Small, { style: { marginBottom: 8 } }, "The passcode can't be recovered. You can erase everything on this device and start over (or restore a backup afterwards)."),
+                    h(Btn, { kind: "danger", onClick: props.onErase }, "Erase all data"),
+                    h("div", { style: { marginTop: 8 } }, h("button", { onClick: function () { setResetting(false); }, style: { color: COLORS.inkSoft, fontSize: 12, fontWeight: 700, background: "none", border: "none" } }, "Cancel")))));
+}
+
+// ---------- main app ----------
 function CycleTrackerApp() {
-    var _a = __read(useState("home"), 2), tab = _a[0], setTab = _a[1];
-    var _b = __read(useState(function () {
-        try {
-            var raw = localStorage.getItem("totu_cycles");
-            return raw ? JSON.parse(raw) : SEED_CYCLES;
+    var _t = useState("home"), tab = _t[0], setTab = _t[1];
+    var _c = useState(function () { var v = load(KEYS.cycles, []); return Array.isArray(v) ? v : []; }), cycles = _c[0], setCycles = _c[1];
+    var _m = useState(function () {
+        var raw = load(KEYS.mood, null);
+        if (Array.isArray(raw)) return raw;
+        // legacy: very old versions stored one moodDay on each cycle
+        var legacy = (load(KEYS.cycles, []) || []).filter(function (c) { return c && c.moodDay; }).map(function (c) { return c.moodDay; });
+        return Array.from(new Set(legacy)).sort();
+    }), moodDays = _m[0], setMoodDays = _m[1];
+    var _i = useState(function () { var v = load(KEYS.intimacy, []); return Array.isArray(v) ? v : []; }), intimacy = _i[0], setIntimacy = _i[1];
+    var _s = useState(function () { var v = load(KEYS.symptoms, {}); return v && typeof v === "object" ? v : {}; }), symptoms = _s[0], setSymptoms = _s[1];
+    var _g = useState(function () { return Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {})); }), settings = _g[0], setSettings = _g[1];
+    var _l = useState(function () { return !!Object.assign({}, DEFAULT_SETTINGS, load(KEYS.settings, {})).lockHash; }), locked = _l[0], setLocked = _l[1];
+    var _toast = useState(""), toast = _toast[0], setToast = _toast[1];
+
+    var persistCycles = useCallback(function (n) { setCycles(n); save(KEYS.cycles, n); }, []);
+    var persistMood = useCallback(function (n) { setMoodDays(n); save(KEYS.mood, n); }, []);
+    var persistIntimacy = useCallback(function (n) { setIntimacy(n); save(KEYS.intimacy, n); }, []);
+    var persistSymptoms = useCallback(function (n) { setSymptoms(n); save(KEYS.symptoms, n); }, []);
+    var persistSettings = useCallback(function (n) { setSettings(n); save(KEYS.settings, n); }, []);
+
+    // re-lock when the app has been in the background for more than a minute
+    useEffect(function () {
+        var hiddenAt = null;
+        function onVis() {
+            if (document.hidden) hiddenAt = Date.now();
+            else if (hiddenAt && Date.now() - hiddenAt > 60000 && settings.lockHash) setLocked(true);
         }
-        catch (e) {
-            return SEED_CYCLES;
-        }
-    }), 2), cycles = _b[0], setCycles = _b[1];
-    var _c = __read(useState(function () {
-        try {
-            var raw = localStorage.getItem("totu_moodDays");
-            if (raw)
-                return JSON.parse(raw);
-            var rawCycles = localStorage.getItem("totu_cycles");
-            if (rawCycles) {
-                var parsed = JSON.parse(rawCycles);
-                var legacy = parsed.filter(function (c) { return c.moodDay; }).map(function (c) { return c.moodDay; });
-                if (legacy.length)
-                    return Array.from(new Set(__spreadArray(__spreadArray([], __read(SEED_MOOD_DAYS), false), __read(legacy), false))).sort();
-            }
-            return SEED_MOOD_DAYS;
-        }
-        catch (e) {
-            return SEED_MOOD_DAYS;
-        }
-    }), 2), moodDays = _c[0], setMoodDays = _c[1];
-    var _d = __read(useState(function () {
-        try {
-            var raw = localStorage.getItem("totu_intimacy");
-            return raw ? JSON.parse(raw) : SEED_INTIMACY;
-        }
-        catch (e) {
-            return SEED_INTIMACY;
-        }
-    }), 2), intimacy = _d[0], setIntimacy = _d[1];
-    var _e = __read(useState(""), 2), toast = _e[0], setToast = _e[1];
-    var persistCycles = useCallback(function (next) {
-        setCycles(next);
-        try {
-            localStorage.setItem("totu_cycles", JSON.stringify(next));
-        }
-        catch (e) { /* storage unavailable — state still updates for this session */ }
-    }, []);
-    var persistMoodDays = useCallback(function (next) {
-        setMoodDays(next);
-        try {
-            localStorage.setItem("totu_moodDays", JSON.stringify(next));
-        }
-        catch (e) { /* storage unavailable — state still updates for this session */ }
-    }, []);
-    var persistIntimacy = useCallback(function (next) {
-        setIntimacy(next);
-        try {
-            localStorage.setItem("totu_intimacy", JSON.stringify(next));
-        }
-        catch (e) { /* storage unavailable — state still updates for this session */ }
-    }, []);
-    var model = useMemo(function () { return computeModel(cycles, moodDays); }, [cycles, moodDays]);
-    var flash = function (msg) { setToast(msg); setTimeout(function () { return setToast(""); }, 1800); };
-    function logBleeding(dateStr) {
-        persistCycles(__spreadArray(__spreadArray([], __read(cycles), false), [{ id: "c" + Date.now(), bleedingStart: dateStr, ovulationActual: null }], false));
-        flash("Logged bleeding start: ".concat(fmt(dateStr)));
+        document.addEventListener("visibilitychange", onVis);
+        return function () { document.removeEventListener("visibilitychange", onVis); };
+    }, [settings.lockHash]);
+
+    var model = useMemo(function () { return computeModel(cycles, moodDays, settings); }, [cycles, moodDays, settings]);
+    var toastTimer = useRef(null);
+    function flash(msg) { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(function () { setToast(""); }, 2000); }
+    var sortedCycles = function () { return cycles.slice().sort(function (a, b) { return a.bleedingStart < b.bleedingStart ? -1 : 1; }); };
+    var cycleFor = function (dateStr) { var s = sortedCycles(); return s.filter(function (c) { return c.bleedingStart <= dateStr; }).pop() || null; };
+
+    function eraseAll() {
+        Object.keys(KEYS).forEach(function (k) { try { localStorage.removeItem(KEYS[k]); } catch (e) { } });
+        setCycles([]); setMoodDays([]); setIntimacy([]); setSymptoms({}); setSettings(Object.assign({}, DEFAULT_SETTINGS));
+        setLocked(false); setTab("home");
     }
-    function logMood(dateStr) {
-        if (moodDays.includes(dateStr)) {
-            flash("Already logged that day");
-            return;
-        }
-        persistMoodDays(__spreadArray(__spreadArray([], __read(moodDays), false), [dateStr], false).sort());
-        flash("Logged mood day: ".concat(fmt(dateStr)));
+    function applyBackup(b) {
+        persistCycles(b.cycles); persistMood(b.moodDays); persistIntimacy(b.intimacy); persistSymptoms(b.symptoms);
+        persistSettings(Object.assign({}, DEFAULT_SETTINGS, b.settings, { lockHash: settings.lockHash }));
+        setTab("home"); flash("Backup restored");
     }
-    function logOvulation(dateStr) {
-        var sorted = __spreadArray([], __read(cycles), false).sort(function (a, b) { return (a.bleedingStart < b.bleedingStart ? -1 : 1); });
-        var target = sorted.filter(function (c) { return c.bleedingStart <= dateStr; }).pop() || sorted[sorted.length - 1];
-        persistCycles(cycles.map(function (c) { return (c.id === target.id ? __assign(__assign({}, c), { ovulationActual: dateStr }) : c); }));
-        flash("Logged ovulation: ".concat(fmt(dateStr)));
+
+    // ----- logging actions -----
+    function logBleeding(d) {
+        if (cycles.some(function (c) { return c.bleedingStart === d; })) { flash("Already logged that day"); return; }
+        var prev = cycleFor(d);
+        if (prev && diffDays(prev.bleedingStart, d) < 10) { flash("Too close to the " + fmt(prev.bleedingStart) + " start — log a bleeding end instead?"); return; }
+        persistCycles(cycles.concat([{ id: "c" + Date.now(), bleedingStart: d, bleedingEnd: null, ovulationActual: null }]));
+        flash("Logged bleeding start: " + fmt(d));
     }
-    function logIntimacy(dateStr) {
-        if (intimacy.includes(dateStr)) {
-            flash("Already logged that day");
-            return;
-        }
-        persistIntimacy(__spreadArray(__spreadArray([], __read(intimacy), false), [dateStr], false).sort());
-        flash("Logged intimacy: ".concat(fmt(dateStr)));
+    function logBleedingEnd(d) {
+        var target = cycleFor(d);
+        if (!target) { flash("Log a bleeding start first"); return; }
+        var n = diffDays(target.bleedingStart, d);
+        if (n > 14) { flash("That's " + n + " days after the " + fmt(target.bleedingStart) + " start — log a new start?"); return; }
+        persistCycles(cycles.map(function (c) { return c.id === target.id ? Object.assign({}, c, { bleedingEnd: d }) : c; }));
+        flash("Period " + fmt(target.bleedingStart) + "–" + fmt(d) + " (" + plural(n + 1, "day") + ")");
     }
-    function deleteMoodDay(dateStr) { persistMoodDays(moodDays.filter(function (d) { return d !== dateStr; })); }
-    function deleteIntimacy(dateStr) { persistIntimacy(intimacy.filter(function (d) { return d !== dateStr; })); }
-    function deleteCycle(id) { persistCycles(cycles.filter(function (c) { return c.id !== id; })); }
-    function deleteOvulation(id) { persistCycles(cycles.map(function (c) { return (c.id === id ? __assign(__assign({}, c), { ovulationActual: null }) : c); })); }
-    function editCycleDate(id, newDate) { persistCycles(cycles.map(function (c) { return (c.id === id ? __assign(__assign({}, c), { bleedingStart: newDate }) : c); })); flash("Updated to ".concat(fmt(newDate))); }
-    function editOvulationDate(id, newDate) { persistCycles(cycles.map(function (c) { return (c.id === id ? __assign(__assign({}, c), { ovulationActual: newDate }) : c); })); flash("Updated to ".concat(fmt(newDate))); }
-    function editMoodDay(oldDate, newDate) {
-        if (oldDate === newDate)
-            return;
-        var next = moodDays.filter(function (d) { return d !== oldDate; });
-        if (!next.includes(newDate))
-            next.push(newDate);
-        persistMoodDays(next.sort());
-        flash("Updated to ".concat(fmt(newDate)));
+    function logMood(d) {
+        if (moodDays.indexOf(d) >= 0) { flash("Already logged that day"); return; }
+        persistMood(moodDays.concat([d]).sort()); flash("Logged mood day: " + fmt(d));
     }
-    function editIntimacyDate(oldDate, newDate) {
-        if (oldDate === newDate)
-            return;
-        var next = intimacy.filter(function (d) { return d !== oldDate; });
-        if (!next.includes(newDate))
-            next.push(newDate);
-        persistIntimacy(next.sort());
-        flash("Updated to ".concat(fmt(newDate)));
+    function logOvulation(d) {
+        var target = cycleFor(d) || sortedCycles()[0];
+        if (!target) { flash("Log a bleeding start first"); return; }
+        persistCycles(cycles.map(function (c) { return c.id === target.id ? Object.assign({}, c, { ovulationActual: d }) : c; }));
+        flash("Logged ovulation: " + fmt(d));
     }
-    return (React.createElement("div", { style: { background: COLORS.bg, minHeight: "100vh" }, className: "pb-20" },
-        React.createElement("style", null, "@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800&display=swap'); h1,h2,h3,.display { font-family:'Baloo 2', system-ui, sans-serif; } body,.app-root { font-family:'Nunito','Quicksand',system-ui,sans-serif; }"),
-        React.createElement("div", { className: "px-5 pt-6 pb-3" },
-            React.createElement("h1", { className: "display text-2xl font-extrabold", style: { color: COLORS.ink } }, "Two of Us"),
-            React.createElement("p", { className: "text-xs font-semibold", style: { color: COLORS.inkSoft } }, "Cycle & connection tracker")),
-        tab === "home" && React.createElement(HomeTab, { model: model, intimacy: intimacy }),
-        tab === "log" && React.createElement(LogTab, { onBleeding: logBleeding, onMood: logMood, onOvulation: logOvulation, onIntimacy: logIntimacy }),
-        tab === "history" && React.createElement(HistoryTab, { cycles: model.cyclesWithEstimates, intimacy: intimacy }),
-        tab === "timeline" && (React.createElement(TimelineTab, { cycles: model.cyclesWithEstimates, moodDays: moodDays, intimacy: intimacy, onDeleteMood: deleteMoodDay, onDeleteIntimacy: deleteIntimacy, onDeleteCycle: deleteCycle, onDeleteOvulation: deleteOvulation, onEditCycle: editCycleDate, onEditOvulation: editOvulationDate, onEditMood: editMoodDay, onEditIntimacy: editIntimacyDate })),
-        tab === "stats" && React.createElement(StatsTab, { model: model, intimacy: intimacy }),
-        toast && React.createElement("div", { className: "fixed left-1/2 -translate-x-1/2 bottom-24 px-4 py-2 rounded-full text-sm font-bold shadow-lg", style: { background: COLORS.ink, color: "#fff" } }, toast),
-        React.createElement("nav", { className: "fixed bottom-0 left-0 right-0 flex justify-around py-2 border-t", style: { background: COLORS.card, borderColor: COLORS.peachSoft } }, [
-            { id: "home", icon: Calendar, label: "Home" },
-            { id: "log", icon: Plus, label: "Log" },
-            { id: "history", icon: TrendingUp, label: "Cycles" },
-            { id: "timeline", icon: ScrollText, label: "Timeline" },
-            { id: "stats", icon: Heart, label: "Stats" },
-        ].map(function (t) { return (React.createElement("button", { key: t.id, onClick: function () { return setTab(t.id); }, className: "flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl", style: { color: tab === t.id ? COLORS.coral : COLORS.inkSoft } },
-            React.createElement(t.icon, { size: 19, strokeWidth: 2.5 }),
-            React.createElement("span", { className: "font-bold", style: { fontSize: 9 } }, t.label))); }))));
-}
-function HomeTab(_a) {
-    var model = _a.model, intimacy = _a.intimacy;
-    var predictedBleeding = model.predictedBleeding, predictedMoodStart = model.predictedMoodStart, predictedOvulation = model.predictedOvulation, cycleLength = model.cycleLength, avgPhaseLen = model.avgPhaseLen, currentPhaseDays = model.currentPhaseDays;
-    var fertileStart = addDays(predictedOvulation, -3), fertileEnd = addDays(predictedOvulation, 1);
-    var inFertileWindow = todayISO() >= fertileStart && todayISO() <= fertileEnd;
-    return (React.createElement("div", { className: "px-5 space-y-4" },
-        React.createElement("div", { className: "rounded-3xl p-5", style: { background: COLORS.card } },
-            React.createElement(CycleWheel, { model: model })),
-        inFertileWindow && React.createElement("div", { className: "rounded-2xl p-3 text-center font-bold text-sm", style: { background: COLORS.plumSoft, color: COLORS.plum } }, "\uD83C\uDF19 Estimated fertile window \u2014 today"),
-        currentPhaseDays.length > 0 && (React.createElement("div", { className: "rounded-2xl p-3 text-center font-bold text-sm", style: { background: COLORS.peachSoft, color: COLORS.peach } },
-            "\uD83C\uDF27\uFE0F Mood phase in progress \u2014 day ",
-            currentPhaseDays.length,
-            " (started ",
-            fmt(currentPhaseDays[0]),
-            ")")),
-        React.createElement("div", { className: "grid grid-cols-3 gap-2.5" },
-            React.createElement(Pill, { color: COLORS.peach, bg: COLORS.peachSoft, icon: Moon, label: "Mood phase", sub: daysUntilLabel(predictedMoodStart) }),
-            React.createElement(Pill, { color: COLORS.coral, bg: COLORS.coralSoft, icon: Droplet, label: "Bleeding", sub: daysUntilLabel(predictedBleeding) }),
-            React.createElement(Pill, { color: COLORS.plum, bg: COLORS.plumSoft, icon: Heart, label: "Ovulation", sub: daysUntilLabel(predictedOvulation) })),
-        React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
-            React.createElement("div", { className: "text-xs font-bold uppercase tracking-wide mb-2", style: { color: COLORS.inkSoft } }, "Predicted dates"),
-            React.createElement("div", { className: "space-y-2 text-sm font-semibold", style: { color: COLORS.ink } },
-                React.createElement("div", { className: "flex justify-between" },
-                    React.createElement("span", null, "Mood phase starts"),
-                    React.createElement("span", null, fmtFull(predictedMoodStart))),
-                React.createElement("div", { className: "flex justify-between" },
-                    React.createElement("span", null, "Bleeding starts"),
-                    React.createElement("span", null, fmtFull(predictedBleeding))),
-                React.createElement("div", { className: "flex justify-between" },
-                    React.createElement("span", null, "Ovulation"),
-                    React.createElement("span", null, fmtFull(predictedOvulation)))),
-            React.createElement("div", { className: "mt-3", style: { color: COLORS.inkSoft, fontSize: 11 } },
-                "Based on a ",
-                cycleLength,
-                "-day average cycle, with a mood phase that typically starts ~",
-                diffDays(predictedMoodStart, predictedBleeding),
-                " days before bleeding and runs about ",
-                avgPhaseLen,
-                " day",
-                avgPhaseLen === 1 ? "" : "s",
-                ". Updates automatically as you log real dates.")),
-        React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
-            React.createElement("div", { className: "text-xs font-bold uppercase tracking-wide mb-1", style: { color: COLORS.inkSoft } }, "Last time together"),
-            React.createElement("div", { className: "text-base font-extrabold", style: { color: COLORS.coral } }, intimacy.length ? fmtFull(intimacy[intimacy.length - 1]) : "Not logged yet"))));
-}
-function LogTab(_a) {
-    var onBleeding = _a.onBleeding, onMood = _a.onMood, onOvulation = _a.onOvulation, onIntimacy = _a.onIntimacy;
-    var _b = __read(useState(todayISO()), 2), bleedDate = _b[0], setBleedDate = _b[1];
-    var _c = __read(useState(todayISO()), 2), moodDate = _c[0], setMoodDate = _c[1];
-    var _d = __read(useState(todayISO()), 2), ovDate = _d[0], setOvDate = _d[1];
-    var _e = __read(useState(todayISO()), 2), intDate = _e[0], setIntDate = _e[1];
-    var rows = [
-        { title: "Bleeding start", color: COLORS.coral, bg: COLORS.coralSoft, icon: Droplet, value: bleedDate, set: setBleedDate, action: onBleeding },
-        { title: "Mood day", color: COLORS.peach, bg: COLORS.peachSoft, icon: Moon, value: moodDate, set: setMoodDate, action: onMood, hint: "Log every day the mood lasts — one entry per day, as many days as it takes." },
-        { title: "Ovulation", color: COLORS.plum, bg: COLORS.plumSoft, icon: Heart, value: ovDate, set: setOvDate, action: onOvulation },
-        { title: "Intimacy", color: COLORS.gold, bg: COLORS.goldSoft, icon: Heart, value: intDate, set: setIntDate, action: onIntimacy },
+    function logIntimacy(d) {
+        if (intimacy.indexOf(d) >= 0) { flash("Already logged that day"); return; }
+        persistIntimacy(intimacy.concat([d]).sort()); flash("Logged intimacy: " + fmt(d));
+    }
+    function saveSymptoms(d, entry) {
+        var next = Object.assign({}, symptoms);
+        if (!entry.flow && (!entry.list || !entry.list.length)) { delete next[d]; flash("Cleared " + fmt(d)); }
+        else { next[d] = entry; flash("Saved " + fmt(d)); }
+        persistSymptoms(next);
+    }
+    // ----- timeline edit/delete -----
+    var actions = {
+        deleteCycle: function (id) { persistCycles(cycles.filter(function (c) { return c.id !== id; })); },
+        deleteOvulation: function (id) { persistCycles(cycles.map(function (c) { return c.id === id ? Object.assign({}, c, { ovulationActual: null }) : c; })); },
+        deleteBleedingEnd: function (id) { persistCycles(cycles.map(function (c) { return c.id === id ? Object.assign({}, c, { bleedingEnd: null }) : c; })); },
+        editCycle: function (id, d) { persistCycles(cycles.map(function (c) { return c.id === id ? Object.assign({}, c, { bleedingStart: d }) : c; })); flash("Updated to " + fmt(d)); },
+        editOvulation: function (id, d) { persistCycles(cycles.map(function (c) { return c.id === id ? Object.assign({}, c, { ovulationActual: d }) : c; })); flash("Updated to " + fmt(d)); },
+        editBleedingEnd: function (id, d) { persistCycles(cycles.map(function (c) { return c.id === id ? Object.assign({}, c, { bleedingEnd: d }) : c; })); flash("Updated to " + fmt(d)); },
+        deleteMood: function (d) { persistMood(moodDays.filter(function (x) { return x !== d; })); },
+        editMood: function (o, d) { if (o === d) return; var n = moodDays.filter(function (x) { return x !== o; }); if (n.indexOf(d) < 0) n.push(d); persistMood(n.sort()); flash("Updated to " + fmt(d)); },
+        deleteIntimacy: function (d) { persistIntimacy(intimacy.filter(function (x) { return x !== d; })); },
+        editIntimacy: function (o, d) { if (o === d) return; var n = intimacy.filter(function (x) { return x !== o; }); if (n.indexOf(d) < 0) n.push(d); persistIntimacy(n.sort()); flash("Updated to " + fmt(d)); },
+        deleteSymptoms: function (d) { var n = Object.assign({}, symptoms); delete n[d]; persistSymptoms(n); },
+        editSymptoms: function (o, d) { if (o === d) return; var n = Object.assign({}, symptoms); n[d] = n[o]; delete n[o]; persistSymptoms(n); flash("Moved to " + fmt(d)); },
+    };
+
+    if (locked && settings.lockHash) return h(LockScreen, { lockHash: settings.lockHash, onUnlock: function () { setLocked(false); }, onErase: eraseAll });
+
+    var onboarding = cycles.length === 0;
+    var tabs = [
+        { id: "home", icon: Calendar, label: "Home" },
+        { id: "log", icon: Plus, label: "Log" },
+        { id: "history", icon: TrendingUp, label: "Cycles" },
+        { id: "timeline", icon: ScrollText, label: "Timeline" },
+        { id: "stats", icon: Heart, label: "Stats" },
+        { id: "settings", icon: Gear, label: "Settings" },
     ];
-    return (React.createElement("div", { className: "px-5 space-y-3" },
-        React.createElement("p", { className: "text-sm font-semibold mb-1", style: { color: COLORS.inkSoft } }, "Log an actual date. Predictions adjust automatically."),
-        rows.map(function (r) { return (React.createElement("div", { key: r.title, className: "rounded-2xl p-4", style: { background: COLORS.card } },
-            React.createElement("div", { className: "flex items-center gap-2 mb-3" },
-                React.createElement("div", { className: "rounded-full p-1.5", style: { background: r.bg, color: r.color } },
-                    React.createElement(r.icon, { size: 16, strokeWidth: 2.5 })),
-                React.createElement("div", { className: "font-extrabold", style: { color: COLORS.ink } }, r.title)),
-            React.createElement("div", { className: "flex items-end gap-2" },
-                React.createElement("input", { type: "date", value: r.value, onChange: function (e) { return r.set(e.target.value); }, className: "rounded-xl px-3 py-2 border-2 font-semibold", style: { borderColor: COLORS.peachSoft, color: COLORS.ink } }),
-                React.createElement("button", { onClick: function () { return r.action(r.value); }, className: "rounded-xl px-4 py-2 font-bold flex items-center gap-1", style: { background: r.color, color: "#fff" } },
-                    React.createElement(Check, { size: 16, strokeWidth: 3 }),
-                    " Log")),
-            r.hint && React.createElement("div", { className: "mt-2", style: { color: COLORS.inkSoft, fontSize: 11 } }, r.hint))); })));
+    var state = { cycles: cycles, moodDays: moodDays, intimacy: intimacy, symptoms: symptoms, settings: settings };
+
+    var body;
+    if (onboarding && tab !== "settings") {
+        body = h(WelcomeScreen, {
+            onStart: function (start, typical, partner) {
+                persistSettings(Object.assign({}, settings, { typicalCycle: typical, partner: partner }));
+                persistCycles([{ id: "c" + Date.now(), bleedingStart: start, bleedingEnd: null, ovulationActual: null }]);
+                setTab("home"); flash("You're all set");
+            },
+            onRestore: applyBackup,
+        });
+    } else if (tab === "home") body = h(HomeTab, { model: model, intimacy: intimacy, settings: settings, symptoms: symptoms });
+    else if (tab === "log") body = h(LogTab, { settings: settings, symptoms: symptoms, onBleeding: logBleeding, onBleedingEnd: logBleedingEnd, onMood: logMood, onOvulation: logOvulation, onIntimacy: logIntimacy, onSymptoms: saveSymptoms });
+    else if (tab === "history") body = h(HistoryTab, { model: model, intimacy: intimacy, symptoms: symptoms, settings: settings });
+    else if (tab === "timeline") body = h(TimelineTab, { cycles: model.cyclesWithEstimates, moodDays: moodDays, intimacy: intimacy, symptoms: symptoms, settings: settings, actions: actions });
+    else if (tab === "stats") body = h(StatsTab, { model: model, intimacy: intimacy, symptoms: symptoms, settings: settings });
+    else if (tab === "settings") body = h(SettingsTab, { model: model, settings: settings, state: state, onSettings: persistSettings, onRestore: applyBackup, onErase: eraseAll, flash: flash, onLockNow: function () { setLocked(true); } });
+
+    return h("div", { style: { background: COLORS.bg, minHeight: "100vh" }, className: "pb-20" },
+        h("div", { className: "px-5 pt-6 pb-3" },
+            h("h1", { className: "display text-2xl font-extrabold", style: { color: COLORS.ink, margin: 0 } }, "Two of Us"),
+            h("p", { className: "text-xs font-semibold", style: { color: COLORS.inkSoft, margin: 0 } }, "Cycle & connection tracker")),
+        body,
+        toast && h("div", { className: "fixed left-1/2 -translate-x-1/2 bottom-24 px-4 py-2 rounded-full text-sm font-bold shadow-lg", style: { background: COLORS.ink, color: "#fff", maxWidth: "90vw", textAlign: "center", zIndex: 20 } }, toast),
+        !onboarding && h("nav", { className: "fixed bottom-0 left-0 right-0 flex justify-around py-2 border-t", style: { background: COLORS.card, borderColor: COLORS.peachSoft, paddingBottom: "max(8px, env(safe-area-inset-bottom))" } }, tabs.map(function (t) {
+            return h("button", { key: t.id, onClick: function () { setTab(t.id); }, className: "flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl", style: { color: tab === t.id ? COLORS.coral : COLORS.inkSoft, background: "none", border: "none" } },
+                h(t.icon, { size: 19 }),
+                h("span", { className: "font-bold", style: { fontSize: 9 } }, t.label));
+        })));
 }
-function HistoryTab(_a) {
-    var cycles = _a.cycles, intimacy = _a.intimacy;
-    var sorted = __spreadArray([], __read(cycles), false).sort(function (a, b) { return (a.bleedingStart < b.bleedingStart ? 1 : -1); });
-    return (React.createElement("div", { className: "px-5 space-y-3" }, sorted.map(function (c) {
-        var inThisCycle = intimacy.filter(function (d) { return d >= c.bleedingStart && d < c.cycleEnd; });
-        return (React.createElement("div", { key: c.id, className: "rounded-2xl p-4", style: { background: COLORS.card } },
-            React.createElement("div", { className: "flex items-center justify-between mb-2" },
-                React.createElement("div", null,
-                    React.createElement("div", { className: "font-extrabold", style: { color: COLORS.ink } },
-                        fmt(c.bleedingStart),
-                        " cycle"),
-                    React.createElement("div", { className: "text-xs font-bold", style: { color: COLORS.inkSoft } }, c.isCurrent ? "Day ".concat(c.lengthDays, " \u00B7 in progress") : "".concat(c.lengthDays, " days total"))),
-                React.createElement("div", { className: "text-xs font-bold px-2 py-0.5 rounded-full", style: { background: COLORS.goldSoft, color: COLORS.gold } },
-                    inThisCycle.length,
-                    " together")),
-            React.createElement("div", { className: "grid grid-cols-3 gap-2 text-xs font-semibold", style: { color: COLORS.inkSoft } },
-                React.createElement("div", null,
-                    React.createElement(Droplet, { size: 12, className: "inline mr-1", style: { color: COLORS.coral } }),
-                    fmt(c.bleedingStart)),
-                React.createElement("div", null,
-                    React.createElement(Moon, { size: 12, className: "inline mr-1", style: { color: COLORS.peach } }),
-                    c.moodDaysInPhase.length ? "".concat(fmt(c.moodDaysInPhase[0]), " (").concat(c.moodDaysInPhase.length, "d)") : "—"),
-                React.createElement("div", null,
-                    React.createElement(Heart, { size: 12, className: "inline mr-1", style: { color: COLORS.plum } }),
-                    c.ovulationActual ? fmt(c.ovulationActual) : "~".concat(fmt(c.ovulationEstimate)))),
-            inThisCycle.length > 0 && (React.createElement("div", { className: "mt-2 flex flex-wrap gap-1.5", style: { color: COLORS.inkSoft, fontSize: 11 } }, inThisCycle.map(function (d) { return React.createElement("span", { key: d, className: "px-2 py-0.5 rounded-full", style: { background: COLORS.coralSoft, color: COLORS.coral } }, fmt(d)); })))));
-    })));
+
+// ---------- Home ----------
+function HomeTab(props) {
+    var model = props.model, intimacy = props.intimacy, settings = props.settings;
+    var today = todayISO();
+    var fertileStart = addDays(model.predictedOvulation, -3), fertileEnd = addDays(model.predictedOvulation, 1);
+    var inFertileWindow = fertileStart && today >= fertileStart && today <= fertileEnd;
+    var late = model.daysLate > 0;
+    var cur = model.cyclesWithEstimates[model.cyclesWithEstimates.length - 1];
+    var onPeriod = cur && !cur.bleedingEnd && diffDays(cur.bleedingStart, today) < model.periodLength + 2;
+    return h("div", { className: "px-5 space-y-4" },
+        h("div", { className: "rounded-3xl p-5", style: { background: COLORS.card } }, h(CycleWheel, { model: model })),
+        late && h("div", { className: "rounded-2xl p-3 text-center font-bold text-sm", style: { background: COLORS.coralSoft, color: COLORS.coral } }, "Period is " + plural(model.daysLate, "day") + " later than predicted. Log a bleeding start when it begins."),
+        onPeriod && h("div", { className: "rounded-2xl p-3 text-center font-bold text-sm", style: { background: COLORS.coralSoft, color: COLORS.coral } }, "💧 Period day " + (diffDays(cur.bleedingStart, today) + 1) + " — log a bleeding end when it stops"),
+        !late && inFertileWindow && h("div", { className: "rounded-2xl p-3 text-center font-bold text-sm", style: { background: COLORS.plumSoft, color: COLORS.plum } }, "🌙 Estimated fertile window — today"),
+        model.currentPhaseDays.length > 0 && h("div", { className: "rounded-2xl p-3 text-center font-bold text-sm", style: { background: COLORS.peachSoft, color: COLORS.peach } },
+            "🌧️ Mood phase in progress — day " + model.currentPhaseDays.length + " (started " + fmt(model.currentPhaseDays[0]) + ")"),
+        h("div", { className: "grid grid-cols-3 gap-2.5" },
+            h(Pill, { color: COLORS.peach, bg: COLORS.peachSoft, icon: Moon, label: "Mood", sub: daysUntilLabel(model.predictedMoodStart) }),
+            h(Pill, { color: COLORS.coral, bg: COLORS.coralSoft, icon: Droplet, label: "Period", sub: late ? model.daysLate + "d late" : daysUntilLabel(model.predictedBleeding) }),
+            h(Pill, { color: COLORS.plum, bg: COLORS.plumSoft, icon: Heart, label: "Ovulation", sub: daysUntilLabel(model.predictedOvulation) })),
+        h(Card, null,
+            h(SectionTitle, null, "Predicted dates"),
+            h("div", { className: "space-y-2 text-sm font-semibold", style: { color: COLORS.ink } },
+                [["Mood phase starts", model.predictedMoodStart], ["Period starts", model.predictedBleeding], ["Ovulation", model.predictedOvulation]].map(function (r) {
+                    return h("div", { key: r[0], className: "flex justify-between", style: { gap: 8 } }, h("span", null, r[0]), h("span", { style: { textAlign: "right" } }, fmtFull(r[1])));
+                })),
+            h(Small, { style: { marginTop: 12 } },
+                (settings.cycleLength ? "Using your " + model.cycleLength + "-day cycle setting" : model.cycleCount ? "Based on a " + model.cycleLength + "-day typical cycle (last " + plural(model.cycleCount, "cycle") + ")" : "Based on a " + model.cycleLength + "-day cycle until you log more periods") +
+                ", a mood phase about " + model.moodOffset + " days before your period, and a " + model.luteal + "-day luteal phase."),
+            model.irregular && h(Small, { style: { marginTop: 6, color: COLORS.coral, fontWeight: 700 } }, "Your recent cycles ranged " + model.range.min + "–" + model.range.max + " days, so treat these dates as rough.")),
+        settings.partner && h(Card, null,
+            h(SectionTitle, null, "Last time together"),
+            h("div", { className: "text-base font-extrabold", style: { color: COLORS.coral } }, intimacy.length ? fmtFull(intimacy[intimacy.length - 1]) : "Not logged yet")),
+        h(Small, { style: { textAlign: "center", padding: "0 6px 8px" } }, DISCLAIMER));
 }
-function TimelineTab(_a) {
-    var cycles = _a.cycles, moodDays = _a.moodDays, intimacy = _a.intimacy, onDeleteMood = _a.onDeleteMood, onDeleteIntimacy = _a.onDeleteIntimacy, onDeleteCycle = _a.onDeleteCycle, onDeleteOvulation = _a.onDeleteOvulation, onEditCycle = _a.onEditCycle, onEditOvulation = _a.onEditOvulation, onEditMood = _a.onEditMood, onEditIntimacy = _a.onEditIntimacy;
-    var _b = __read(useState(null), 2), editingKey = _b[0], setEditingKey = _b[1];
-    var _c = __read(useState(""), 2), editValue = _c[0], setEditValue = _c[1];
+
+// ---------- Log ----------
+function SymptomCard(props) {
+    var _d = useState(todayISO()), date = _d[0], setDate = _d[1];
+    var existing = props.symptoms[date];
+    var _f = useState(existing ? existing.flow : null), flow = _f[0], setFlow = _f[1];
+    var _l = useState(existing ? existing.list || [] : []), list = _l[0], setList = _l[1];
+    useEffect(function () { var e = props.symptoms[date]; setFlow(e ? e.flow : null); setList(e ? e.list || [] : []); }, [date]);
+    function toggle(s) { setList(list.indexOf(s) >= 0 ? list.filter(function (x) { return x !== s; }) : list.concat([s])); }
+    return h(Card, null,
+        h("div", { className: "flex items-center gap-2 mb-3" },
+            h("div", { className: "rounded-full p-1.5", style: { background: COLORS.tealSoft } }, h(Thermo, { size: 16 })),
+            h("div", { className: "font-extrabold", style: { color: COLORS.ink } }, "Flow & symptoms")),
+        h(DateInput, { value: date, onChange: setDate }),
+        h("div", { className: "text-xs font-bold uppercase tracking-wide mt-3 mb-1", style: { color: COLORS.inkSoft } }, "Flow"),
+        h("div", { className: "flex flex-wrap gap-1.5" }, FLOWS.map(function (f) { return h(Chip, { key: f.id, on: flow === f.id, color: COLORS.coral, onClick: function () { setFlow(flow === f.id ? null : f.id); } }, f.label); })),
+        h("div", { className: "text-xs font-bold uppercase tracking-wide mt-3 mb-1", style: { color: COLORS.inkSoft } }, "Symptoms"),
+        h("div", { className: "flex flex-wrap gap-1.5" }, SYMPTOMS.map(function (s) { return h(Chip, { key: s, on: list.indexOf(s) >= 0, color: COLORS.teal, onClick: function () { toggle(s); } }, s); })),
+        h("div", { className: "mt-3 flex items-center gap-2" },
+            h(Btn, { color: COLORS.teal, onClick: function () { props.onSave(date, { flow: flow, list: list }); } }, existing ? "Update day" : "Save day"),
+            existing && h(Small, null, "Already logged: " + symptomSummary(existing))));
+}
+function LogTab(props) {
+    var settings = props.settings;
+    var dates = {};
+    var _a = useState(todayISO()); dates.bleed = _a;
+    var _b = useState(todayISO()); dates.end = _b;
+    var _c = useState(todayISO()); dates.mood = _c;
+    var _d = useState(todayISO()); dates.ov = _d;
+    var _e = useState(todayISO()); dates.int = _e;
+    var rows = [
+        { k: "bleed", title: "Period started", color: COLORS.coral, bg: COLORS.coralSoft, icon: Droplet, action: props.onBleeding },
+        { k: "end", title: "Period ended", color: COLORS.coral, bg: COLORS.coralSoft, icon: Droplet, action: props.onBleedingEnd, hint: "The last day of bleeding. Helps the app learn your period length." },
+        { k: "mood", title: "Mood day", color: COLORS.peach, bg: COLORS.peachSoft, icon: Moon, action: props.onMood, hint: "Log every day the mood lasts — one entry per day." },
+        { k: "ov", title: "Ovulation", color: COLORS.plum, bg: COLORS.plumSoft, icon: Heart, action: props.onOvulation, hint: "From a test or other sign. Sharpens future predictions." },
+    ];
+    if (settings.partner) rows.push({ k: "int", title: "Intimacy", color: COLORS.gold, bg: COLORS.goldSoft, icon: Heart, action: props.onIntimacy });
+    return h("div", { className: "px-5 space-y-3" },
+        h("p", { className: "text-sm font-semibold mb-1", style: { color: COLORS.inkSoft, margin: 0 } }, "Log an actual date. Predictions adjust automatically."),
+        rows.map(function (r) {
+            var pair = dates[r.k];
+            return h(Card, { key: r.k },
+                h("div", { className: "flex items-center gap-2 mb-3" },
+                    h("div", { className: "rounded-full p-1.5", style: { background: r.bg } }, h(r.icon, { size: 16 })),
+                    h("div", { className: "font-extrabold", style: { color: COLORS.ink } }, r.title)),
+                h("div", { className: "flex items-end gap-2" },
+                    h(DateInput, { value: pair[0], onChange: pair[1] }),
+                    h(Btn, { color: r.color, onClick: function () { r.action(pair[0]); } }, "Log")),
+                r.hint && h(Small, { style: { marginTop: 8 } }, r.hint));
+        }),
+        h(SymptomCard, { symptoms: props.symptoms, onSave: props.onSymptoms }));
+}
+
+// ---------- Cycles ----------
+function HistoryTab(props) {
+    var model = props.model, intimacy = props.intimacy, symptoms = props.symptoms, partner = props.settings.partner;
+    var list = model.cyclesWithEstimates.slice().reverse();
+    var done = model.cyclesWithEstimates.filter(function (c) { return !c.isCurrent; });
+    var lens = done.map(function (c) { return c.lengthDays; });
+    return h("div", { className: "px-5 space-y-3" },
+        h(Card, null,
+            h("div", { className: "grid grid-cols-3 gap-2 text-center" },
+                h("div", null, h("div", { className: "text-xl font-extrabold", style: { color: COLORS.coral } }, lens.length ? Math.round(avg(lens)) : "—"), h(Small, null, "avg cycle (days)")),
+                h("div", null, h("div", { className: "text-xl font-extrabold", style: { color: COLORS.teal } }, lens.length ? Math.min.apply(Math, lens) + "–" + Math.max.apply(Math, lens) : "—"), h(Small, null, "range (days)")),
+                h("div", null, h("div", { className: "text-xl font-extrabold", style: { color: COLORS.plum } }, model.periodLength), h(Small, null, model.periodFromLogs ? "avg period (days)" : "period (default)")))),
+        list.map(function (c) {
+            var inThis = intimacy.filter(function (d) { return d >= c.bleedingStart && (c.isCurrent || d < c.cycleEnd); });
+            var symDays = Object.keys(symptoms).filter(function (d) { return d >= c.bleedingStart && (c.isCurrent || d < c.cycleEnd); });
+            var sub = c.isCurrent ? "Day " + c.lengthDays + " · in progress" : c.lengthDays + " days total";
+            if (c.periodDays) sub += " · period " + plural(c.periodDays, "day");
+            return h(Card, { key: c.id },
+                h("div", { className: "flex items-center justify-between mb-2" },
+                    h("div", null,
+                        h("div", { className: "font-extrabold", style: { color: COLORS.ink } }, fmt(c.bleedingStart) + " cycle"),
+                        h("div", { className: "text-xs font-bold", style: { color: COLORS.inkSoft } }, sub)),
+                    partner && h("div", { className: "text-xs font-bold px-2 py-0.5 rounded-full", style: { background: COLORS.goldSoft, color: COLORS.gold } }, inThis.length + " together")),
+                h("div", { className: "grid grid-cols-3 gap-2 text-xs font-semibold", style: { color: COLORS.inkSoft } },
+                    h("div", null, h(Droplet, { size: 12, style: { marginRight: 4 } }), fmt(c.bleedingStart) + (c.bleedingEnd ? "–" + fmt(c.bleedingEnd) : "")),
+                    h("div", null, h(Moon, { size: 12, style: { marginRight: 4 } }), c.moodDaysInPhase.length ? fmt(c.moodDaysInPhase[0]) + " (" + c.moodDaysInPhase.length + "d)" : "—"),
+                    h("div", null, h(Heart, { size: 12, style: { marginRight: 4 } }), c.ovulationActual ? fmt(c.ovulationActual) : "~" + fmt(c.ovulationEstimate))),
+                symDays.length > 0 && h(Small, { style: { marginTop: 8 } }, "🩺 " + plural(symDays.length, "day") + " with symptoms logged"),
+                partner && inThis.length > 0 && h("div", { className: "mt-2 flex flex-wrap gap-1.5", style: { fontSize: 11 } }, inThis.map(function (d) { return h("span", { key: d, className: "px-2 py-0.5 rounded-full", style: { background: COLORS.coralSoft, color: COLORS.coral } }, fmt(d)); })));
+        }));
+}
+
+// ---------- Timeline ----------
+function TimelineTab(props) {
+    var a = props.actions, partner = props.settings.partner;
+    var _e = useState(null), editingKey = _e[0], setEditingKey = _e[1];
+    var _v = useState(""), editValue = _v[0], setEditValue = _v[1];
     var entries = [];
-    cycles.forEach(function (c) {
-        entries.push({ key: "bleed-" + c.id, date: c.bleedingStart, label: "Bleeding start", emoji: "💧", color: COLORS.coral, bg: COLORS.coralSoft, onDelete: function () { return onDeleteCycle(c.id); }, onEdit: function (newDate) { return onEditCycle(c.id, newDate); } });
-        if (c.ovulationActual)
-            entries.push({ key: "ov-" + c.id, date: c.ovulationActual, label: "Ovulation", emoji: "❤️", color: COLORS.plum, bg: COLORS.plumSoft, onDelete: function () { return onDeleteOvulation(c.id); }, onEdit: function (newDate) { return onEditOvulation(c.id, newDate); } });
+    props.cycles.forEach(function (c) {
+        entries.push({ key: "bleed-" + c.id, date: c.bleedingStart, label: "Period started", emoji: "💧", bg: COLORS.coralSoft, onDelete: function () { a.deleteCycle(c.id); }, onEdit: function (d) { a.editCycle(c.id, d); } });
+        if (c.bleedingEnd) entries.push({ key: "end-" + c.id, date: c.bleedingEnd, label: "Period ended", emoji: "💧", bg: COLORS.coralSoft, onDelete: function () { a.deleteBleedingEnd(c.id); }, onEdit: function (d) { a.editBleedingEnd(c.id, d); } });
+        if (c.ovulationActual) entries.push({ key: "ov-" + c.id, date: c.ovulationActual, label: "Ovulation", emoji: "❤️", bg: COLORS.plumSoft, onDelete: function () { a.deleteOvulation(c.id); }, onEdit: function (d) { a.editOvulation(c.id, d); } });
     });
-    moodDays.forEach(function (d) { return entries.push({ key: "mood-" + d, date: d, label: "Mood day", emoji: "🌙", color: COLORS.peach, bg: COLORS.peachSoft, onDelete: function () { return onDeleteMood(d); }, onEdit: function (newDate) { return onEditMood(d, newDate); } }); });
-    intimacy.forEach(function (d) { return entries.push({ key: "int-" + d, date: d, label: "Intimacy", emoji: "💕", color: COLORS.gold, bg: COLORS.goldSoft, onDelete: function () { return onDeleteIntimacy(d); }, onEdit: function (newDate) { return onEditIntimacy(d, newDate); } }); });
-    entries.sort(function (a, b) { return (a.date < b.date ? 1 : -1); });
-    function startEdit(e) { setEditingKey(e.key); setEditValue(e.date); }
-    function confirmEdit(e) { e.onEdit(editValue); setEditingKey(null); }
-    function cancelEdit() { setEditingKey(null); }
-    return (React.createElement("div", { className: "px-5 space-y-2" },
-        React.createElement("p", { className: "text-sm font-semibold mb-1", style: { color: COLORS.inkSoft } }, "Everything you've logged, most recent first. Tap the pencil to fix a date, or \u00D7 to remove it."),
-        entries.map(function (e) { return (React.createElement("div", { key: e.key, className: "rounded-2xl p-3", style: { background: COLORS.card } }, editingKey === e.key ? (React.createElement("div", { className: "flex items-center gap-2" },
-            React.createElement("div", { className: "rounded-full p-2 text-sm", style: { background: e.bg } }, e.emoji),
-            React.createElement("input", { type: "date", value: editValue, onChange: function (ev) { return setEditValue(ev.target.value); }, className: "rounded-xl px-2 py-1.5 border-2 font-semibold text-sm", style: { borderColor: COLORS.peachSoft, color: COLORS.ink }, autoFocus: true }),
-            React.createElement("button", { onClick: function () { return confirmEdit(e); }, className: "rounded-full p-1.5", style: { color: COLORS.coral }, title: "Save" },
-                React.createElement(Check, { size: 16, strokeWidth: 2.5 })),
-            React.createElement("button", { onClick: cancelEdit, className: "rounded-full p-1.5", style: { color: COLORS.inkSoft }, title: "Cancel" },
-                React.createElement(X, { size: 16, strokeWidth: 2.5 })))) : (React.createElement("div", { className: "flex items-center justify-between" },
-            React.createElement("div", { className: "flex items-center gap-3" },
-                React.createElement("div", { className: "rounded-full p-2 text-sm", style: { background: e.bg } }, e.emoji),
-                React.createElement("div", null,
-                    React.createElement("div", { className: "font-bold text-sm", style: { color: COLORS.ink } }, e.label),
-                    React.createElement("div", { className: "text-xs font-semibold", style: { color: COLORS.inkSoft } }, fmtFull(e.date)))),
-            React.createElement("div", { className: "flex items-center gap-1" },
-                React.createElement("button", { onClick: function () { return startEdit(e); }, className: "rounded-full p-1.5", style: { color: COLORS.inkSoft }, title: "Edit this date" },
-                    React.createElement(Pencil, { size: 15, strokeWidth: 2.5 })),
-                React.createElement("button", { onClick: e.onDelete, className: "rounded-full p-1.5", style: { color: COLORS.inkSoft }, title: "Delete this entry" },
-                    React.createElement(X, { size: 16, strokeWidth: 2.5 }))))))); })));
+    props.moodDays.forEach(function (d) { entries.push({ key: "mood-" + d, date: d, label: "Mood day", emoji: "🌙", bg: COLORS.peachSoft, onDelete: function () { a.deleteMood(d); }, onEdit: function (n) { a.editMood(d, n); } }); });
+    if (partner) props.intimacy.forEach(function (d) { entries.push({ key: "int-" + d, date: d, label: "Intimacy", emoji: "💕", bg: COLORS.goldSoft, onDelete: function () { a.deleteIntimacy(d); }, onEdit: function (n) { a.editIntimacy(d, n); } }); });
+    Object.keys(props.symptoms).forEach(function (d) { entries.push({ key: "sym-" + d, date: d, label: "Symptoms", detail: symptomSummary(props.symptoms[d]), emoji: "🩺", bg: COLORS.tealSoft, onDelete: function () { a.deleteSymptoms(d); }, onEdit: function (n) { a.editSymptoms(d, n); } }); });
+    entries.sort(function (x, y) { return x.date < y.date ? 1 : x.date > y.date ? -1 : 0; });
+    var iconBtn = function (onClick, title, child) { return h("button", { onClick: onClick, title: title, className: "rounded-full p-1.5", style: { background: "none", border: "none" } }, child); };
+    return h("div", { className: "px-5 space-y-2" },
+        h("p", { className: "text-sm font-semibold mb-1", style: { color: COLORS.inkSoft, margin: 0 } }, "Everything you've logged, most recent first. Tap the pencil to fix a date, or × to remove it."),
+        entries.length === 0 && h(Card, null, h(Small, null, "Nothing logged yet.")),
+        entries.map(function (e) {
+            return h("div", { key: e.key, className: "rounded-2xl p-3", style: { background: COLORS.card } },
+                editingKey === e.key ? h("div", { className: "flex items-center gap-2" },
+                    h("div", { className: "rounded-full p-2 text-sm", style: { background: e.bg } }, e.emoji),
+                    h(DateInput, { value: editValue, onChange: setEditValue }),
+                    iconBtn(function () { if (isISODate(editValue)) e.onEdit(editValue); setEditingKey(null); }, "Save", h(Check, { size: 16 })),
+                    iconBtn(function () { setEditingKey(null); }, "Cancel", h(X, { size: 16 })))
+                    : h("div", { className: "flex items-center justify-between" },
+                        h("div", { className: "flex items-center gap-3", style: { minWidth: 0 } },
+                            h("div", { className: "rounded-full p-2 text-sm", style: { background: e.bg } }, e.emoji),
+                            h("div", { style: { minWidth: 0 } },
+                                h("div", { className: "font-bold text-sm", style: { color: COLORS.ink } }, e.label),
+                                h("div", { className: "text-xs font-semibold", style: { color: COLORS.inkSoft } }, fmtFull(e.date)),
+                                e.detail && h("div", { className: "text-xs font-semibold", style: { color: COLORS.teal } }, e.detail))),
+                        h("div", { className: "flex items-center gap-1" },
+                            iconBtn(function () { setEditingKey(e.key); setEditValue(e.date); }, "Edit this date", h(Pencil, { size: 15 })),
+                            iconBtn(e.onDelete, "Delete this entry", h(X, { size: 16 })))));
+        }));
 }
-function StatsTab(_a) {
-    var model = _a.model, intimacy = _a.intimacy;
-    var byMonth = {};
-    intimacy.forEach(function (d) { var key = d.slice(0, 7); byMonth[key] = (byMonth[key] || 0) + 1; });
-    var monthKeys = Object.keys(byMonth).sort();
-    var maxMonth = Math.max.apply(Math, __spreadArray([1], __read(monthKeys.map(function (k) { return byMonth[k]; })), false));
-    var offsets = [];
-    intimacy.forEach(function (d) {
-        var cyc = model.cyclesWithEstimates.find(function (c) { return d >= c.bleedingStart && (c.isCurrent || d < c.cycleEnd); });
-        if (cyc)
-            offsets.push(diffDays(cyc.ovulationEstimate, d));
-    });
-    var bucket = {};
-    offsets.forEach(function (o) { bucket[o] = (bucket[o] || 0) + 1; });
-    var maxOffset = Math.max.apply(Math, __spreadArray([1], __read(Object.values(bucket)), false));
-    var fertileCount = offsets.filter(function (o) { return o >= -3 && o <= 1; }).length;
-    var pct = intimacy.length ? Math.round((fertileCount / intimacy.length) * 100) : 0;
-    var outOfRange = offsets.filter(function (o) { return o < -10 || o > 10; }).length;
-    return (React.createElement("div", { className: "px-5 space-y-4" },
-        React.createElement("div", { className: "grid grid-cols-2 gap-2.5" },
-            React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
-                React.createElement("div", { className: "text-3xl font-extrabold", style: { color: COLORS.coral } }, intimacy.length),
-                React.createElement("div", { className: "text-xs font-bold", style: { color: COLORS.inkSoft } }, "logged, all time")),
-            React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
-                React.createElement("div", { className: "text-3xl font-extrabold", style: { color: COLORS.plum } },
-                    pct,
-                    "%"),
-                React.createElement("div", { className: "text-xs font-bold", style: { color: COLORS.inkSoft } }, "near the fertile window"))),
-        React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
-            React.createElement("div", { className: "text-xs font-bold uppercase tracking-wide mb-2", style: { color: COLORS.inkSoft } }, "Per month"),
-            React.createElement("div", { className: "flex items-end gap-2", style: { height: 120 } }, monthKeys.map(function (k) { return (React.createElement("div", { key: k, className: "flex flex-col items-center justify-end h-full flex-1" },
-                React.createElement("div", { className: "w-full rounded-t-md", style: { height: "".concat((byMonth[k] / maxMonth) * 85, "%"), background: COLORS.coral, minHeight: 4 } }),
-                React.createElement("div", { className: "mt-1", style: { fontSize: 10, color: COLORS.inkSoft, fontWeight: 700 } }, toDate(k + "-01").toLocaleDateString("en-US", { month: "short" })))); }))),
-        React.createElement("div", { className: "rounded-2xl p-4", style: { background: COLORS.card } },
-            React.createElement("div", { className: "text-xs font-bold uppercase tracking-wide mb-1", style: { color: COLORS.inkSoft } }, "Timing vs. ovulation"),
-            React.createElement("div", { className: "mb-2", style: { color: COLORS.inkSoft, fontSize: 11 } }, "Days before (\u2013) or after (+) estimated ovulation"),
-            React.createElement("div", { className: "flex items-end gap-0.5", style: { height: 120 } }, Array.from({ length: 21 }, function (_, idx) { return idx - 10; }).map(function (day) { var n = bucket[day] || 0; var fertile = day >= -3 && day <= 1; return (React.createElement("div", { key: day, className: "flex flex-col items-center justify-end h-full flex-1" },
-                n > 0 && React.createElement("div", { style: { fontSize: 9, fontWeight: 800, color: COLORS.inkSoft, marginBottom: 2 } }, n),
-                React.createElement("div", { className: "w-full rounded-t-md", style: { height: "".concat((n / maxOffset) * 75, "%"), background: n === 0 ? "#EFE7E8" : day === 0 ? COLORS.plum : fertile ? "#B79BD3" : COLORS.plumSoft, minHeight: n > 0 ? 4 : 2 } }))); })),
-            React.createElement("div", { className: "flex gap-0.5 mt-1" }, Array.from({ length: 21 }, function (_, idx) { return idx - 10; }).map(function (day) { return React.createElement("div", { key: day, className: "flex-1", style: { textAlign: "center", fontSize: 9, fontWeight: 700, color: day === 0 ? COLORS.plum : COLORS.inkSoft } }, day === 0 ? "O" : day % 5 === 0 ? (day > 0 ? "+" + day : String(day)) : ""); })),
-            React.createElement("div", { className: "mt-2", style: { color: COLORS.inkSoft, fontSize: 11 } }, "O = ovulation day. Darker bars = fertile window (3 days before to 1 day after).", outOfRange > 0 ? " ".concat(outOfRange, " more ").concat(outOfRange === 1 ? "entry falls" : "entries fall", " outside this \u00B110-day range.") : ""))));
+
+// ---------- Stats ----------
+function BarChart(props) {
+    // props.items: [{key, value, label, color}]
+    var max = Math.max.apply(Math, [1].concat(props.items.map(function (i) { return i.value; })));
+    return h("div", null,
+        h("div", { className: "flex items-end gap-1", style: { height: props.height || 120 } }, props.items.map(function (i) {
+            return h("div", { key: i.key, className: "flex flex-col items-center justify-end h-full flex-1" },
+                i.value > 0 && props.showValues && h("div", { style: { fontSize: 9, fontWeight: 800, color: COLORS.inkSoft, marginBottom: 2 } }, i.value),
+                h("div", { className: "w-full rounded-t-md", style: { height: (i.value / max) * 78 + "%", background: i.value ? i.color : "#EFE7E8", minHeight: i.value ? 4 : 2 } }));
+        })),
+        h("div", { className: "flex gap-1 mt-1" }, props.items.map(function (i) { return h("div", { key: i.key, className: "flex-1", style: { textAlign: "center", fontSize: 9, fontWeight: 700, color: COLORS.inkSoft, whiteSpace: "nowrap", overflow: "visible" } }, i.label); })));
 }
-ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(CycleTrackerApp));
+function StatsTab(props) {
+    var model = props.model, intimacy = props.intimacy, symptoms = props.symptoms, partner = props.settings.partner;
+    var done = model.cyclesWithEstimates.filter(function (c) { return !c.isCurrent; }).slice(-8);
+    var symCounts = {};
+    Object.keys(symptoms).forEach(function (d) { (symptoms[d].list || []).forEach(function (s) { symCounts[s] = (symCounts[s] || 0) + 1; }); });
+    var topSym = Object.keys(symCounts).sort(function (a, b) { return symCounts[b] - symCounts[a]; }).slice(0, 5);
+    var symMax = topSym.length ? symCounts[topSym[0]] : 1;
+
+    var sections = [
+        h("div", { key: "nums", className: "grid grid-cols-3 gap-2.5" },
+            [[model.cycleLength, "cycle (days)", COLORS.coral], [model.periodLength, "period (days)", COLORS.teal], [model.luteal, model.lutealFromLogs ? "luteal (logged)" : "luteal (est.)", COLORS.plum]].map(function (r) {
+                return h(Card, { key: r[1], style: { padding: 12, textAlign: "center" } }, h("div", { className: "text-2xl font-extrabold", style: { color: r[2] } }, r[0]), h(Small, null, r[1]));
+            })),
+        h(Card, { key: "len" },
+            h(SectionTitle, null, "Cycle length"),
+            done.length ? h(BarChart, { showValues: true, items: done.map(function (c) { return { key: c.id, value: c.lengthDays, label: fmt(c.bleedingStart).split(" ")[0], color: COLORS.coral }; }) })
+                : h(Small, null, "Shows up after your first full cycle.")),
+        topSym.length > 0 && h(Card, { key: "sym" },
+            h(SectionTitle, null, "Most common symptoms"),
+            h("div", { className: "space-y-2" }, topSym.map(function (s) {
+                return h("div", { key: s, className: "flex items-center gap-2" },
+                    h("div", { className: "text-xs font-bold", style: { color: COLORS.ink, width: 100 } }, s),
+                    h("div", { className: "flex-1", style: { background: COLORS.bg, borderRadius: 6, height: 10 } }, h("div", { style: { width: (symCounts[s] / symMax) * 100 + "%", background: COLORS.teal, height: 10, borderRadius: 6 } })),
+                    h("div", { className: "text-xs font-bold", style: { color: COLORS.inkSoft, width: 24, textAlign: "right" } }, symCounts[s]));
+            }))),
+    ];
+
+    if (partner) {
+        var byMonth = {};
+        intimacy.forEach(function (d) { var k = d.slice(0, 7); byMonth[k] = (byMonth[k] || 0) + 1; });
+        var monthKeys = Object.keys(byMonth).sort().slice(-8);
+        var offsets = [];
+        intimacy.forEach(function (d) {
+            var cyc = model.cyclesWithEstimates.find(function (c) { return d >= c.bleedingStart && (c.isCurrent || d < c.cycleEnd); });
+            if (cyc) offsets.push(diffDays(cyc.ovulationEstimate, d));
+        });
+        var bucket = {}; offsets.forEach(function (o) { bucket[o] = (bucket[o] || 0) + 1; });
+        var fertileCount = offsets.filter(function (o) { return o >= -3 && o <= 1; }).length;
+        var pct = intimacy.length ? Math.round((fertileCount / intimacy.length) * 100) : 0;
+        var outOfRange = offsets.filter(function (o) { return o < -10 || o > 10; }).length;
+        var days = Array.from({ length: 21 }, function (_, i) { return i - 10; });
+        sections.push(
+            h("div", { key: "pc", className: "grid grid-cols-2 gap-2.5" },
+                h(Card, null, h("div", { className: "text-3xl font-extrabold", style: { color: COLORS.coral } }, intimacy.length), h(Small, { style: { fontWeight: 700 } }, "times together, all time")),
+                h(Card, null, h("div", { className: "text-3xl font-extrabold", style: { color: COLORS.plum } }, pct + "%"), h(Small, { style: { fontWeight: 700 } }, "near the fertile window"))),
+            h(Card, { key: "pm" }, h(SectionTitle, null, "Together per month"),
+                monthKeys.length ? h(BarChart, { showValues: true, items: monthKeys.map(function (k) { return { key: k, value: byMonth[k], label: toDate(k + "-01").toLocaleDateString("en-US", { month: "short" }), color: COLORS.coral }; }) }) : h(Small, null, "Nothing logged yet.")),
+            h(Card, { key: "tv" },
+                h(SectionTitle, null, "Timing vs. ovulation"),
+                h(Small, { style: { marginBottom: 8 } }, "Days before (–) or after (+) estimated ovulation"),
+                h(BarChart, { showValues: true, items: days.map(function (d) {
+                    return { key: d, value: bucket[d] || 0, label: d === 0 ? "O" : d % 5 === 0 ? (d > 0 ? "+" + d : String(d)) : "", color: d === 0 ? COLORS.plum : d >= -3 && d <= 1 ? "#B79BD3" : COLORS.plumSoft };
+                }) }),
+                h(Small, { style: { marginTop: 8 } }, "O = ovulation day. Darker bars = fertile window (3 days before to 1 day after)." + (outOfRange ? " " + outOfRange + (outOfRange === 1 ? " entry falls" : " entries fall") + " outside this ±10-day range." : ""))));
+    }
+    return h("div", { className: "px-5 space-y-4" }, sections);
+}
+
+// ---------- Settings ----------
+function NumberSetting(props) {
+    var _v = useState(props.value ? String(props.value) : ""), v = _v[0], setV = _v[1];
+    useEffect(function () { setV(props.value ? String(props.value) : ""); }, [props.value]);
+    function commit() {
+        var n = Math.round(Number(v));
+        if (!v) props.onChange(null);
+        else if (n >= props.min && n <= props.max) props.onChange(n);
+        else setV(props.value ? String(props.value) : "");
+    }
+    return h("div", { className: "flex items-center justify-between", style: { gap: 10, padding: "8px 0", borderTop: "1px solid " + COLORS.line } },
+        h("div", { style: { minWidth: 0 } },
+            h("div", { className: "font-bold text-sm", style: { color: COLORS.ink } }, props.label),
+            h(Small, null, props.subText || (props.value ? "Fixed at " + props.value + " days" : props.autoText))),
+        h("div", { className: "flex items-center gap-1" },
+            h("input", { type: "number", min: props.min, max: props.max, placeholder: props.placeholder || "Auto", value: v, onChange: function (e) { setV(e.target.value); }, onBlur: commit, onKeyDown: function (e) { if (e.key === "Enter") e.target.blur(); }, className: "rounded-xl px-2 py-1 border-2 font-semibold text-center", style: { borderColor: COLORS.peachSoft, color: COLORS.ink, width: 64 } }),
+            props.value && props.clearable !== false && h("button", { onClick: function () { props.onChange(null); }, style: { background: "none", border: "none", color: COLORS.inkSoft, fontSize: 11, fontWeight: 800 } }, "Auto")));
+}
+function SettingsTab(props) {
+    var settings = props.settings, model = props.model, set = function (patch) { props.onSettings(Object.assign({}, settings, patch)); };
+    var _p = useState(null), pinMode = _p[0], setPinMode = _p[1]; // null | "set" | "remove"
+    var _p1 = useState(""), pin1 = _p1[0], setPin1 = _p1[1];
+    var _p2 = useState(""), pin2 = _p2[0], setPin2 = _p2[1];
+    var _pm = useState(""), pinMsg = _pm[0], setPinMsg = _pm[1];
+    var _imp = useState(null), pendingImport = _imp[0], setPendingImport = _imp[1];
+    var _ie = useState(""), importErr = _ie[0], setImportErr = _ie[1];
+    var _del = useState(false), confirmDelete = _del[0], setConfirmDelete = _del[1];
+    var pinInput = function (val, setter, ph) { return h("input", { type: "password", inputMode: "numeric", placeholder: ph, value: val, onChange: function (e) { setter(e.target.value.replace(/\D/g, "").slice(0, 8)); setPinMsg(""); }, className: "rounded-xl px-3 py-2 border-2 font-bold", style: { borderColor: COLORS.peachSoft, color: COLORS.ink, width: 130, letterSpacing: 3 } }); };
+    function resetPin() { setPinMode(null); setPin1(""); setPin2(""); setPinMsg(""); }
+    function savePin() {
+        if (pin1.length < 4) { setPinMsg("Use at least 4 digits"); return; }
+        if (pin1 !== pin2) { setPinMsg("Passcodes don't match"); return; }
+        sha256(pin1).then(function (hsh) { set({ lockHash: hsh }); resetPin(); props.flash("Passcode set"); });
+    }
+    function removePin() {
+        sha256(pin1).then(function (hsh) { if (hsh === settings.lockHash) { set({ lockHash: null }); resetPin(); props.flash("Passcode removed"); } else setPinMsg("Wrong passcode"); });
+    }
+    var row = function (title, sub, right) {
+        return h("div", { className: "flex items-center justify-between", style: { gap: 12, padding: "8px 0", borderTop: "1px solid " + COLORS.line } },
+            h("div", { style: { minWidth: 0 } }, h("div", { className: "font-bold text-sm", style: { color: COLORS.ink } }, title), sub && h(Small, null, sub)), right);
+    };
+    var hasData = props.state.cycles.length > 0;
+    return h("div", { className: "px-5 space-y-4" },
+        h(Card, null,
+            h(SectionTitle, null, "Predictions"),
+            h(Small, { style: { marginBottom: 4 } }, "Leave these on Auto to learn from what you log, or set a number to override."),
+            h(NumberSetting, { label: "Cycle length", min: 15, max: 60, value: settings.cycleLength, onChange: function (n) { set({ cycleLength: n }); }, autoText: model.cycleCount ? "Auto: " + model.autoCycle + " days (median of last " + plural(model.cycleCount, "cycle") + ")" : "Auto: " + model.autoCycle + " days until more cycles are logged" }),
+            h(NumberSetting, { label: "Luteal phase", min: 7, max: 20, value: settings.luteal, onChange: function (n) { set({ luteal: n }); }, autoText: "Auto: " + model.autoLuteal + " days" + (model.lutealFromLogs ? " (from logged ovulation)" : " (typical; log ovulation to personalize)") }),
+            h(NumberSetting, { label: "Period length", min: 1, max: 14, clearable: false, placeholder: "5", value: settings.periodLength, onChange: function (n) { set({ periodLength: n || 5 }); }, subText: model.periodFromLogs ? "Now using your logged average (" + model.periodLength + " days); this is only a fallback" : "Used until you log a few period end dates" })),
+        h(Card, null,
+            h(SectionTitle, null, "Features"),
+            row("Partner features", "Intimacy logging, “together” counts and timing stats", h(Toggle, { value: settings.partner, onChange: function (v) { set({ partner: v }); } }))),
+        h(Card, null,
+            h(SectionTitle, null, "Privacy & lock"),
+            pinMode === null && row(settings.lockHash ? "Passcode is on" : "Passcode lock", settings.lockHash ? "Asked when the app opens, and after a minute away" : "Ask for a passcode when the app opens",
+                settings.lockHash ? h("div", { className: "flex gap-1" }, h(Btn, { kind: "secondary", onClick: props.onLockNow }, "Lock now"), h(Btn, { kind: "secondary", onClick: function () { setPinMode("remove"); } }, "Remove"))
+                    : h(Btn, { kind: "secondary", onClick: function () { setPinMode("set"); } }, "Set up")),
+            pinMode === "set" && h("div", { className: "space-y-2", style: { paddingTop: 8, borderTop: "1px solid " + COLORS.line } },
+                h("div", { className: "flex gap-2 flex-wrap" }, pinInput(pin1, setPin1, "New passcode"), pinInput(pin2, setPin2, "Repeat it")),
+                pinMsg && h(Small, { style: { color: "#C9433C", fontWeight: 700 } }, pinMsg),
+                h("div", { className: "flex gap-2" }, h(Btn, { onClick: savePin }, "Save passcode"), h(Btn, { kind: "secondary", onClick: resetPin }, "Cancel")),
+                h(Small, null, "4–8 digits. It can't be recovered if forgotten — keep a backup.")),
+            pinMode === "remove" && h("div", { className: "space-y-2", style: { paddingTop: 8, borderTop: "1px solid " + COLORS.line } },
+                pinInput(pin1, setPin1, "Current passcode"),
+                pinMsg && h(Small, { style: { color: "#C9433C", fontWeight: 700 } }, pinMsg),
+                h("div", { className: "flex gap-2" }, h(Btn, { onClick: removePin }, "Remove passcode"), h(Btn, { kind: "secondary", onClick: resetPin }, "Cancel"))),
+            h(Small, { style: { marginTop: 8 } }, "Your data never leaves this device unless you export a backup. There are no accounts, ads or analytics.")),
+        h(Card, null,
+            h(SectionTitle, null, "Backup"),
+            h(Small, { style: { marginBottom: 8 } }, "Save a backup file now and then. If you delete the app or switch phones, it's the only way to get your history back."),
+            h("div", { className: "flex gap-2 flex-wrap" },
+                h(Btn, { color: COLORS.teal, disabled: !hasData, onClick: function () { downloadBackup(props.state, props.flash); } }, "Save backup"),
+                h(FilePicker, { onText: function (t) { try { setPendingImport(parseBackup(t)); setImportErr(""); } catch (e) { setImportErr(e.message || "Couldn't read that file."); setPendingImport(null); } } }, "Restore backup")),
+            importErr && h(Small, { style: { color: "#C9433C", marginTop: 6, fontWeight: 700 } }, importErr),
+            pendingImport && h("div", { className: "rounded-xl p-3 mt-2", style: { background: COLORS.coralSoft } },
+                h("div", { className: "text-sm font-bold", style: { color: COLORS.ink } }, "Replace everything with this backup?"),
+                h(Small, { style: { margin: "4px 0 8px" } }, "Backup " + (pendingImport.exportedAt ? "from " + fmt(pendingImport.exportedAt.slice(0, 10)) + " " : "") + "has " + plural(pendingImport.cycles.length, "cycle") + ", " + plural(pendingImport.moodDays.length, "mood day") + ", " + plural(Object.keys(pendingImport.symptoms).length, "symptom day") + (pendingImport.settings.partner ? ", " + plural(pendingImport.intimacy.length, "intimacy entry").replace("entrys", "entries") : "") + ". What's on this device now will be replaced."),
+                h("div", { className: "flex gap-2" }, h(Btn, { onClick: function () { props.onRestore(pendingImport); setPendingImport(null); } }, "Replace"), h(Btn, { kind: "secondary", onClick: function () { setPendingImport(null); } }, "Cancel")))),
+        h(Card, null,
+            h(SectionTitle, null, "About"),
+            h(Small, { style: { marginBottom: 8 } }, DISCLAIMER),
+            h("div", { className: "flex items-center justify-between" },
+                h("a", { href: "privacy.html", target: "_blank", rel: "noopener", style: { color: COLORS.teal, fontWeight: 800, fontSize: 13 } }, "Privacy policy"),
+                h(Small, null, "Version " + APP_VERSION))),
+        h(Card, null,
+            h(SectionTitle, null, "Danger zone"),
+            !confirmDelete ? h(Btn, { kind: "secondary", onClick: function () { setConfirmDelete(true); }, style: { color: "#C9433C" } }, "Delete all data")
+                : h("div", null,
+                    h(Small, { style: { marginBottom: 8, color: COLORS.ink, fontWeight: 700 } }, "This permanently erases every cycle, log and setting on this device. It can't be undone unless you saved a backup."),
+                    h("div", { className: "flex gap-2" }, h(Btn, { kind: "danger", onClick: function () { setConfirmDelete(false); props.onErase(); } }, "Erase everything"), h(Btn, { kind: "secondary", onClick: function () { setConfirmDelete(false); } }, "Cancel")))));
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(h(CycleTrackerApp));
 
 // Mark the app as successfully mounted once this script has run without throwing.
 window.__appMounted = true;

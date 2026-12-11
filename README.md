@@ -1,11 +1,16 @@
-# Two of Us — Cycle Tracker (v7)
+# Two of Us — Cycle Tracker (v7: App Store prep)
 
-## What's new
+## What's new in v7
 
-- **Timing vs. ovulation chart fixed.** The bars were invisible because the stylesheet was missing the `flex-1` rule, so every bar had zero width. The chart now has day labels (−10 … O … +10), a count on each bar, and the fertile window shown in a darker color. It also counts dates from the current cycle even after the predicted period date has passed.
-- **Luteal phase is now teal** on the cycle wheel, so it no longer looks like the orange follicular phase.
-- **Cycles page shows each cycle's length**: "28 days total" for finished cycles, and "Day N · in progress" for the current one.
+- **Clean first launch.** No built-in sample data. New users see a welcome screen that asks for their last period start and typical cycle length, with an option to restore a backup.
+- **Settings tab.** Override cycle length, luteal phase and period length (or leave on Auto), turn partner features on/off, set a passcode lock, save/restore backups, delete all data, and read the privacy policy.
+- **Backup & restore.** Save a backup file (via the share sheet on phones) and restore it on any device.
+- **Period end, flow & symptoms.** Log when bleeding stops and record flow and symptoms per day. They show on the Timeline, the Cycles page and in Stats.
+- **Better predictions.** Cycle length uses the median of your last 6 cycles and ignores implausible gaps. Irregular cycles get a warning, and late periods are flagged.
+- **Disclaimer + privacy policy** (`privacy.html`), as the App Store requires for health apps.
 
-## Deploy
+Existing data carries over untouched; it uses the same storage keys as before.
 
-GitHub Pages redeploys on its own. Wait about 30–60 seconds, then reload. Your data stays in this browser's localStorage and is not changed.
+## Files
+
+`index.html`, `privacy.html`, `bloom-icon.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `favicon-32.png`, `favicon-16.png`, `manifest.json`
