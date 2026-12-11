@@ -1,0 +1,15 @@
+{
+  "appId": "com.checkridesbymike.twoofus",
+  "appName": "Two of Us",
+  "webDir": "www",
+  "backgroundColor": "#FFF7EF",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#FFF7EF",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#FFF7EF", "showSpinner": false },
+    "LocalNotifications": { "iconColor": "#E8677D" }
+  }
+}

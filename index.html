@@ -17364,7 +17364,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
 // ================= Two of Us — app code (v7) =================
 var h = React.createElement;
 var useState = React.useState, useEffect = React.useEffect, useMemo = React.useMemo, useCallback = React.useCallback, useRef = React.useRef;
-var APP_VERSION = "7.0";
+var APP_VERSION = "7.1";
 
 function makeIcon(emoji) {
     return function (props) {
@@ -17402,9 +17402,40 @@ var plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
 
 // ---------- storage ----------
 var KEYS = { cycles: "totu_cycles", mood: "totu_moodDays", intimacy: "totu_intimacy", symptoms: "totu_symptoms", settings: "totu_settings" };
+// ---------- native (iOS app) bridge ----------
+// In the App Store build this page runs inside Capacitor. On the web these are all no-ops.
+var Cap = window.Capacitor;
+var IS_NATIVE = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+var Plug = IS_NATIVE && Cap.Plugins ? Cap.Plugins : {};
+function nativeCall(plugin, method, args) {
+    try { if (Plug[plugin] && Plug[plugin][method]) return Promise.resolve(Plug[plugin][method](args)); } catch (e) { }
+    return Promise.reject(new Error("unavailable"));
+}
+
 function load(key, fallback) { try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; } }
-function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ } }
-var DEFAULT_SETTINGS = { cycleLength: null, luteal: null, periodLength: 5, typicalCycle: 28, partner: true, lockHash: null };
+function save(key, value) {
+    var json = JSON.stringify(value);
+    try { localStorage.setItem(key, json); } catch (e) { /* storage unavailable */ }
+    // iOS can clear WebView storage, so the app also keeps a copy in native storage
+    if (IS_NATIVE) nativeCall("Preferences", "set", { key: key, value: json }).catch(function () { });
+}
+function removeStored(key) {
+    try { localStorage.removeItem(key); } catch (e) { }
+    if (IS_NATIVE) nativeCall("Preferences", "remove", { key: key }).catch(function () { });
+}
+// On launch in the app, refill WebView storage from native storage if iOS cleared it.
+function hydrateFromNative() {
+    if (!IS_NATIVE || !Plug.Preferences) return Promise.resolve();
+    var keys = Object.keys(KEYS).map(function (k) { return KEYS[k]; });
+    return Promise.all(keys.map(function (key) {
+        return nativeCall("Preferences", "get", { key: key }).then(function (r) {
+            var local = null; try { local = localStorage.getItem(key); } catch (e) { }
+            if (r && r.value && !local) { try { localStorage.setItem(key, r.value); } catch (e) { } }
+            else if (local && !(r && r.value)) nativeCall("Preferences", "set", { key: key, value: local }).catch(function () { });
+        }).catch(function () { });
+    }));
+}
+var DEFAULT_SETTINGS = { cycleLength: null, luteal: null, periodLength: 5, typicalCycle: 28, partner: true, lockHash: null, biometric: false, remindPeriod: false, remindFertile: false, remindMood: false, discreet: true };
 var DEFAULT_LUTEAL = 14, DEFAULT_MOOD_OFFSET = 2;
 
 var FLOWS = [
@@ -17574,6 +17605,12 @@ function parseBackup(text) {
 function downloadBackup(state, flash) {
     var json = JSON.stringify(buildBackup(state), null, 2);
     var name = "two-of-us-backup-" + todayISO() + ".json";
+    if (IS_NATIVE && Plug.Filesystem && Plug.Share) {
+        nativeCall("Filesystem", "writeFile", { path: name, data: json, directory: "CACHE", encoding: "utf8" })
+            .then(function (r) { return nativeCall("Share", "share", { title: "Two of Us backup", files: [r.uri], dialogTitle: "Save your backup" }); })
+            .catch(function (e) { if (e && /cancel/i.test(String(e.message))) return; flash("Couldn't share the backup"); });
+        return;
+    }
     var blob = new Blob([json], { type: "application/json" });
     try {
         var file = new File([blob], name, { type: "application/json" });
@@ -17670,11 +17707,50 @@ function WelcomeScreen(props) {
         h(Small, { style: { textAlign: "center", padding: "0 8px" } }, DISCLAIMER));
 }
 
+// ---------- Face ID ----------
+function biometricAvailable() {
+    return nativeCall("NativeBiometric", "isAvailable", {}).then(function (r) {
+        if (!r || !r.isAvailable) return null;
+        return r.biometryType === 2 ? "Face ID" : r.biometryType === 1 ? "Touch ID" : "biometrics";
+    }).catch(function () { return null; });
+}
+function biometricVerify() {
+    return nativeCall("NativeBiometric", "verifyIdentity", { reason: "Unlock Two of Us", title: "Unlock Two of Us", useFallback: false })
+        .then(function () { return true; }).catch(function () { return false; });
+}
+
+// ---------- reminders (local notifications, app only) ----------
+var REMINDER_IDS = [101, 102, 103, 104, 105];
+function at9(dateStr) { var d = toDate(dateStr); d.setHours(9, 0, 0, 0); return d; }
+function scheduleReminders(model, settings) {
+    if (!IS_NATIVE || !Plug.LocalNotifications) return Promise.resolve();
+    var cancel = nativeCall("LocalNotifications", "cancel", { notifications: REMINDER_IDS.map(function (id) { return { id: id }; }) }).catch(function () { });
+    if (!model.predictedBleeding) return cancel;
+    var discreet = settings.discreet !== false;
+    var generic = "You have a reminder in Two of Us.";
+    var list = [];
+    function add(id, dateStr, body) { if (dateStr && at9(dateStr) > new Date()) list.push({ id: id, title: "Two of Us", body: discreet ? generic : body, schedule: { at: at9(dateStr), allowWhileIdle: true } }); }
+    if (settings.remindPeriod) {
+        add(101, addDays(model.predictedBleeding, -2), "Your period may start in about 2 days.");
+        add(102, model.predictedBleeding, "Your period is predicted to start today.");
+        add(103, addDays(model.predictedBleeding, 3), "Period not logged yet \u2014 log it when it starts so predictions stay accurate.");
+    }
+    if (settings.remindFertile) add(104, addDays(model.predictedOvulation, -3), "Your estimated fertile window starts today.");
+    if (settings.remindMood) add(105, addDays(model.predictedMoodStart, -1), "Your mood phase may start tomorrow.");
+    return cancel.then(function () { return list.length ? nativeCall("LocalNotifications", "schedule", { notifications: list }).catch(function () { }) : null; });
+}
+
 // ---------- lock screen ----------
 function LockScreen(props) {
     var _a = useState(""), pin = _a[0], setPin = _a[1];
     var _b = useState(""), msg = _b[0], setMsg = _b[1];
     var _c = useState(false), resetting = _c[0], setResetting = _c[1];
+    var _bio = useState(null), bioName = _bio[0], setBioName = _bio[1];
+    function tryBio() { biometricVerify().then(function (ok) { if (ok) props.onUnlock(); }); }
+    useEffect(function () {
+        if (!props.biometric) return;
+        biometricAvailable().then(function (name) { setBioName(name); if (name) tryBio(); });
+    }, []);
     function tryUnlock() {
         sha256(pin).then(function (hsh) { if (hsh === props.lockHash) props.onUnlock(); else { setMsg("Wrong passcode"); setPin(""); } });
     }
@@ -17684,6 +17760,7 @@ function LockScreen(props) {
         h("input", { type: "password", inputMode: "numeric", autoFocus: true, value: pin, placeholder: "Passcode", onChange: function (e) { setPin(e.target.value.replace(/\D/g, "").slice(0, 8)); setMsg(""); }, onKeyDown: function (e) { if (e.key === "Enter") tryUnlock(); }, className: "rounded-xl px-4 py-2 border-2 font-bold text-center", style: { borderColor: COLORS.peachSoft, color: COLORS.ink, fontSize: 22, letterSpacing: 6, width: 200 } }),
         h("div", { style: { height: 20, marginTop: 6 } }, msg && h(Small, { style: { color: "#C9433C", fontWeight: 700 } }, msg)),
         h(Btn, { onClick: tryUnlock, disabled: pin.length < 4, style: { width: 200 } }, "Unlock"),
+        bioName && h(Btn, { kind: "secondary", onClick: tryBio, style: { width: 200, marginTop: 10 } }, "Use " + bioName),
         h("div", { style: { marginTop: 40, textAlign: "center", maxWidth: 280 } },
             !resetting ? h("button", { onClick: function () { setResetting(true); }, style: { color: COLORS.inkSoft, fontSize: 12, fontWeight: 700, background: "none", border: "none", textDecoration: "underline" } }, "Forgot passcode?")
                 : h("div", null,
@@ -17727,13 +17804,15 @@ function CycleTrackerApp() {
     }, [settings.lockHash]);
 
     var model = useMemo(function () { return computeModel(cycles, moodDays, settings); }, [cycles, moodDays, settings]);
+    useEffect(function () { scheduleReminders(model, settings); }, [model.predictedBleeding, model.predictedOvulation, model.predictedMoodStart, settings.remindPeriod, settings.remindFertile, settings.remindMood, settings.discreet]);
     var toastTimer = useRef(null);
     function flash(msg) { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(function () { setToast(""); }, 2000); }
     var sortedCycles = function () { return cycles.slice().sort(function (a, b) { return a.bleedingStart < b.bleedingStart ? -1 : 1; }); };
     var cycleFor = function (dateStr) { var s = sortedCycles(); return s.filter(function (c) { return c.bleedingStart <= dateStr; }).pop() || null; };
 
     function eraseAll() {
-        Object.keys(KEYS).forEach(function (k) { try { localStorage.removeItem(KEYS[k]); } catch (e) { } });
+        Object.keys(KEYS).forEach(function (k) { removeStored(KEYS[k]); });
+        if (IS_NATIVE) nativeCall("LocalNotifications", "cancel", { notifications: REMINDER_IDS.map(function (id) { return { id: id }; }) }).catch(function () { });
         setCycles([]); setMoodDays([]); setIntimacy([]); setSymptoms({}); setSettings(Object.assign({}, DEFAULT_SETTINGS));
         setLocked(false); setTab("home");
     }
@@ -17795,7 +17874,7 @@ function CycleTrackerApp() {
         editSymptoms: function (o, d) { if (o === d) return; var n = Object.assign({}, symptoms); n[d] = n[o]; delete n[o]; persistSymptoms(n); flash("Moved to " + fmt(d)); },
     };
 
-    if (locked && settings.lockHash) return h(LockScreen, { lockHash: settings.lockHash, onUnlock: function () { setLocked(false); }, onErase: eraseAll });
+    if (locked && settings.lockHash) return h(LockScreen, { lockHash: settings.lockHash, biometric: settings.biometric, onUnlock: function () { setLocked(false); }, onErase: eraseAll });
 
     var onboarding = cycles.length === 0;
     var tabs = [
@@ -17826,7 +17905,7 @@ function CycleTrackerApp() {
     else if (tab === "settings") body = h(SettingsTab, { model: model, settings: settings, state: state, onSettings: persistSettings, onRestore: applyBackup, onErase: eraseAll, flash: flash, onLockNow: function () { setLocked(true); } });
 
     return h("div", { style: { background: COLORS.bg, minHeight: "100vh" }, className: "pb-20" },
-        h("div", { className: "px-5 pt-6 pb-3" },
+        h("div", { className: "px-5 pb-3", style: { paddingTop: "max(24px, calc(env(safe-area-inset-top) + 8px))" } },
             h("h1", { className: "display text-2xl font-extrabold", style: { color: COLORS.ink, margin: 0 } }, "Two of Us"),
             h("p", { className: "text-xs font-semibold", style: { color: COLORS.inkSoft, margin: 0 } }, "Cycle & connection tracker")),
         body,
@@ -18102,13 +18181,22 @@ function SettingsTab(props) {
         sha256(pin1).then(function (hsh) { set({ lockHash: hsh }); resetPin(); props.flash("Passcode set"); });
     }
     function removePin() {
-        sha256(pin1).then(function (hsh) { if (hsh === settings.lockHash) { set({ lockHash: null }); resetPin(); props.flash("Passcode removed"); } else setPinMsg("Wrong passcode"); });
+        sha256(pin1).then(function (hsh) { if (hsh === settings.lockHash) { set({ lockHash: null, biometric: false }); resetPin(); props.flash("Passcode removed"); } else setPinMsg("Wrong passcode"); });
     }
     var row = function (title, sub, right) {
         return h("div", { className: "flex items-center justify-between", style: { gap: 12, padding: "8px 0", borderTop: "1px solid " + COLORS.line } },
             h("div", { style: { minWidth: 0 } }, h("div", { className: "font-bold text-sm", style: { color: COLORS.ink } }, title), sub && h(Small, null, sub)), right);
     };
     var hasData = props.state.cycles.length > 0;
+    var _bn = useState(null), bioName = _bn[0], setBioName = _bn[1];
+    useEffect(function () { if (IS_NATIVE) biometricAvailable().then(setBioName); }, []);
+    function setReminder(key, on) {
+        if (!on) { set((function () { var o = {}; o[key] = false; return o; })()); return; }
+        nativeCall("LocalNotifications", "requestPermissions", {}).then(function (r) {
+            if (r && r.display === "granted") { var o = {}; o[key] = true; set(o); }
+            else props.flash("Allow notifications for Two of Us in iPhone Settings");
+        }).catch(function () { props.flash("Notifications aren't available"); });
+    }
     return h("div", { className: "px-5 space-y-4" },
         h(Card, null,
             h(SectionTitle, null, "Predictions"),
@@ -18133,7 +18221,17 @@ function SettingsTab(props) {
                 pinInput(pin1, setPin1, "Current passcode"),
                 pinMsg && h(Small, { style: { color: "#C9433C", fontWeight: 700 } }, pinMsg),
                 h("div", { className: "flex gap-2" }, h(Btn, { onClick: removePin }, "Remove passcode"), h(Btn, { kind: "secondary", onClick: resetPin }, "Cancel"))),
+            settings.lockHash && bioName && pinMode === null && row("Unlock with " + bioName, "Your passcode still works as a backup", h(Toggle, { value: !!settings.biometric, onChange: function (v) {
+                if (!v) { set({ biometric: false }); return; }
+                biometricVerify().then(function (ok) { if (ok) { set({ biometric: true }); props.flash(bioName + " turned on"); } });
+            } })),
             h(Small, { style: { marginTop: 8 } }, "Your data never leaves this device unless you export a backup. There are no accounts, ads or analytics.")),
+        IS_NATIVE && h(Card, null,
+            h(SectionTitle, null, "Reminders"),
+            row("Period", "2 days before, on the day, and if it's late", h(Toggle, { value: !!settings.remindPeriod, onChange: function (v) { setReminder("remindPeriod", v); } })),
+            row("Fertile window", "The morning it starts", h(Toggle, { value: !!settings.remindFertile, onChange: function (v) { setReminder("remindFertile", v); } })),
+            row("Mood phase", "The day before it's expected", h(Toggle, { value: !!settings.remindMood, onChange: function (v) { setReminder("remindMood", v); } })),
+            row("Discreet wording", "Notifications just say \u201CYou have a reminder in Two of Us\u201D", h(Toggle, { value: settings.discreet !== false, onChange: function (v) { set({ discreet: v }); } }))),
         h(Card, null,
             h(SectionTitle, null, "Backup"),
             h(Small, { style: { marginBottom: 8 } }, "Save a backup file now and then. If you delete the app or switch phones, it's the only way to get your history back."),
@@ -18159,10 +18257,12 @@ function SettingsTab(props) {
                     h("div", { className: "flex gap-2" }, h(Btn, { kind: "danger", onClick: function () { setConfirmDelete(false); props.onErase(); } }, "Erase everything"), h(Btn, { kind: "secondary", onClick: function () { setConfirmDelete(false); } }, "Cancel")))));
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(h(CycleTrackerApp));
-
-// Mark the app as successfully mounted once this script has run without throwing.
-window.__appMounted = true;
+// Wait (at most 1.5s) for native storage to refill, then render.
+Promise.race([hydrateFromNative(), new Promise(function (r) { setTimeout(r, 1500); })]).then(function () {
+    ReactDOM.createRoot(document.getElementById("root")).render(h(CycleTrackerApp));
+    // Mark the app as mounted: later errors are logged instead of replacing the screen.
+    window.__appMounted = true;
+});
 </script>
 </body>
 </html>
