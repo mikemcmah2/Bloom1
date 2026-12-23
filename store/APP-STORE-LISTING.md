@@ -15,7 +15,7 @@
 A cycle tracker that keeps everything on your phone. No account, no ads, no tracking — just clear predictions and reminders.
 
 ## Keywords
-period,cycle,tracker,ovulation,fertile,PMS,mood,calendar,private,couples,partner,menstrual,women,health
+period,cycle,tracker,ovulation,fertile,PMS,mood,calendar,private,couples,partner,menstrual,health
 
 ## Description
 Two of Us is a private cycle tracker — for you, or for the two of you. Everything stays on your phone.
@@ -45,4 +45,14 @@ PRIVATE BY DESIGN
 Two of Us estimates dates from what you log. It is not medical advice and must not be used as birth control or to plan or prevent pregnancy.
 
 ## Review notes
-No account or sign-in is needed. On first launch, enter any recent date for "last period start" and tap Get started. Everything is stored only on the device; nothing is sent to any server. Face ID is optional (Settings → Privacy & lock; set a passcode first). Reminders are local notifications and ask for permission when turned on. Predictions are estimates and the app says clearly that it is not medical advice or birth control.
+PURPOSE AND AUDIENCE: A private menstrual cycle tracker for adults, optionally used with a partner. It shows the current cycle day and estimates the next period, ovulation and fertile window from what the user logs, with discreet reminders.
+
+HOW TO USE: No account or sign-in is needed. On first launch, enter any recent date for "When did your last period start?" and tap Get started. Use Log to record period start/end, flow, symptoms, mood days, ovulation and (if partner features are on) intimacy. Cycles, Timeline and Stats show history; Settings has passcode/Face ID lock, reminders, backup/restore and Delete all data.
+
+EXTERNAL SERVICES: None. All data is stored only on the device; nothing is sent to any server. No accounts, analytics, ads, SDKs, payments or AI. Backups are files the user saves through the iOS share sheet.
+
+REGIONAL DIFFERENCES: None. The app works the same in every region.
+
+HEALTH / REGULATED: The app is a wellness log, not a medical device. It states on the welcome screen, home screen and in Settings that its predictions are estimates, are not medical advice, and must not be used as birth control or to plan or prevent pregnancy. Face ID is optional (Settings → Privacy & lock, after setting a passcode). Reminders are local notifications and ask for permission when turned on.
+
+IN-APP PURCHASES: None. One-time paid download.
