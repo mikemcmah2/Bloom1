@@ -8,4 +8,5 @@ const files = ["index.html", "privacy.html", "manifest.json", "bloom-icon.svg", 
 fs.rmSync(www, { recursive: true, force: true });
 fs.mkdirSync(www, { recursive: true });
 for (const f of files) fs.copyFileSync(path.join(root, f), path.join(www, f));
+fs.cpSync(path.join(root, "fonts"), path.join(www, "fonts"), { recursive: true });
 console.log("Copied " + files.length + " files into app/www");
